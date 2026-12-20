@@ -195,8 +195,8 @@ export const es = {
     queueCount: (count: number) => (count === 1 ? '1 ticket' : `${count} tickets`),
     sort: 'Orden',
     sorts: {
-      updated: 'Actualizados recientemente',
-      due: 'Vencimiento SLA más próximo',
+      updated: 'Última actualización',
+      due: 'Vencimiento del SLA',
     },
     viewsLabel: 'Vistas',
     allStatuses: 'Todos los estados',

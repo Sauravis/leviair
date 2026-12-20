@@ -95,7 +95,7 @@ export function TicketsListPage() {
       />
 
       {isStaff && (
-        <nav aria-label={es.tickets.viewsLabel} className="-mx-1 flex gap-1 overflow-x-auto pb-1">
+        <nav aria-label={es.tickets.viewsLabel} className="relative -mx-1 flex gap-1 overflow-x-auto pb-1">
           {VIEWS.map((item) => {
             const active = filters.view === item.value;
             const count = item.count && queues.data ? queues.data[item.count] : null;
