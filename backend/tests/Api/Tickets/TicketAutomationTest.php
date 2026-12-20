@@ -142,7 +142,9 @@ final class TicketAutomationTest extends TicketApiTestCase
         $last = end($audit);
         self::assertIsArray($last);
         self::assertNull($last['user_id']);
-        self::assertStringContainsString('requester_reply', (string) $last['new_values']);
+        // Lo hace el sistema, y queda constancia de quién lo provocó.
+        self::assertSame('system', $last['actor_type']);
+        self::assertEquals(['status' => 'in_progress', 'reason' => 'requester_reply', 'triggeredBy' => $this->user], json_decode((string) $last['new_values'], true));
         self::assertSame(1, $this->notificationsOf($this->technician, 'ticket.requester_reply'));
     }
 
