@@ -7,6 +7,10 @@ export const Permission = {
   UsersManage: 'users.manage',
   DepartmentsManage: 'departments.manage',
   GroupsManage: 'groups.manage',
+  TicketsCreate: 'tickets.create',
+  TicketsHandle: 'tickets.handle',
+  TicketsViewAll: 'tickets.view_all',
+  CategoriesManage: 'categories.manage',
 } as const;
 
 export type PermissionCode = (typeof Permission)[keyof typeof Permission];

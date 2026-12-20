@@ -85,6 +85,14 @@ final readonly class SupportGroupRepository
             ->execute([$name, $description, $now, $id]);
     }
 
+    public function hasTickets(int $id): bool
+    {
+        $statement = $this->pdo->prepare('SELECT 1 FROM tickets WHERE group_id = ? LIMIT 1');
+        $statement->execute([$id]);
+
+        return $statement->fetchColumn() !== false;
+    }
+
     public function delete(int $id): void
     {
         $this->pdo->prepare('DELETE FROM support_groups WHERE id = ?')->execute([$id]);

@@ -2,6 +2,40 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El proyecto sigue [SemVer](https://semver.org/lang/es/).
 
+## [0.3.0] - Sin publicar · Fase 2 (Tickets y portal)
+
+### Añadido
+- Tickets de dos tipos, incidencias (`INC-000042`) y solicitudes (`SOL-000042`), con título, descripción, categoría, prioridad, grupo, responsable y solicitante. El código se calcula a partir del tipo y el id.
+- Portal de autoservicio: el usuario abre tickets y consulta solo los suyos. El personal puede abrirlos en nombre de otra persona.
+- Visibilidad por ticket (`TicketPolicy`):
+  - el solicitante ve los suyos sin notas internas;
+  - el técnico, los de sus grupos y los que tiene asignados;
+  - la supervisión, todos;
+  - un ticket fuera de alcance responde `404`.
+- Permisos por campo al editar: el solicitante solo cambia el título y la descripción mientras el ticket es nuevo, y solo la supervisión cambia el grupo.
+- Flujo de estados con reglas por rol: nuevo, asignado, en curso, pendiente, resuelto, cerrado y reabierto. Resolver y reabrir exigen comentario. El solicitante cierra o reabre en los 7 días siguientes a la resolución.
+- Asignación a miembros activos del grupo del ticket y botón «Asignármelo». Asignar o quitar el responsable actualiza el estado.
+- Prioridades P1–P4 (P3 por defecto) y categorías con grupo por defecto (enrutamiento básico).
+- Comentarios públicos y notas internas.
+- Historial de cambios (`ticket_history`), mostrado junto a los comentarios en una única línea de tiempo.
+- Auditoría de `ticket.*` y `category.*`.
+- Adjuntos:
+  - lista blanca de extensiones y comprobación del contenido con `finfo`;
+  - 10 MiB por archivo y 20 por ticket;
+  - guardados fuera de la raíz web con nombre aleatorio (`UPLOADS_PATH`);
+  - descarga protegida con `Content-Disposition: attachment` y `nosniff`.
+- Listado con búsqueda por código o título, filtros por estado, prioridad y tipo, vistas rápidas para el personal («Asignados a mí», «Sin asignar», «Mis solicitudes») y paginación; los filtros se reflejan en la URL. La API admite además filtros por categoría y grupo y orden por actualización, creación o prioridad.
+- Administración de categorías (`categories.manage`).
+- Nuevos permisos `tickets.create`, `tickets.handle`, `tickets.view_all` y `categories.manage`.
+- `app:demo-reset` carga categorías y 4 tickets de ejemplo, y borra los adjuntos anteriores.
+- Pruebas: 181 de backend (69 nuevas), 64 de frontend (12 nuevas) y 8 escenarios de Playwright (2 nuevos).
+- Documentación: ADR 0006, fase 2 y OpenAPI 0.3.0.
+
+### Cambiado
+- `RequestGuardMiddleware` admite `multipart/form-data` únicamente en `POST /api/v1/tickets/{id}/attachments` (el token CSRF sigue siendo obligatorio).
+- No se puede eliminar un grupo de soporte con tickets (`409 group_in_use`).
+- La navegación muestra «Tickets» a todos los roles y «Categorías» al administrador.
+
 ## [0.2.0] - 2026-12-20 · Fase 1 (Autenticación y usuarios)
 
 ### Añadido

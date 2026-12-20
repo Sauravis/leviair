@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LEVIAIR API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     API REST de LEVIAIR (plataforma ITSM).
 
@@ -18,7 +18,8 @@ info:
     - **CSRF:** las peticiones autenticadas `POST`, `PUT`, `PATCH` y `DELETE` exigen la cabecera
       `X-CSRF-Token` con el token devuelto por `/auth/login` o `/auth/me`.
     - **Cuerpo JSON obligatorio** en `POST`, `PUT` y `PATCH` (`Content-Type: application/json`;
-      si no, `415`). Si el navegador envía `Origin`, debe coincidir con el host (si no, `403`).
+      si no, `415`). Única excepción: `POST /tickets/{id}/attachments` admite `multipart/form-data`
+      (sigue exigiendo el token CSRF). Si el navegador envía `Origin`, debe coincidir con el host (si no, `403`).
     - **Caducidad:** 30 minutos de inactividad y 10 horas en total. Cambiar la contraseña, el
       rol o desactivar la cuenta invalida las demás sesiones del usuario (`401 session_expired`).
     - **Autorización por permisos** (nunca por nombre de rol):
@@ -29,6 +30,18 @@ info:
       | `users.manage` | | | | ✓ |
       | `departments.manage` | | | | ✓ |
       | `groups.manage` | | | | ✓ |
+      | `tickets.create` | ✓ | ✓ | ✓ | ✓ |
+      | `tickets.handle` | | ✓ | ✓ | ✓ |
+      | `tickets.view_all` | | | ✓ | ✓ |
+      | `categories.manage` | | | | ✓ |
+
+    ## Visibilidad de los tickets
+
+    - **Solicitante:** ve los tickets que ha pedido o abierto, sin notas internas.
+    - **Personal de soporte** (`tickets.handle`): además, los de sus grupos y los asignados a él.
+    - **Supervisión** (`tickets.view_all`): todos.
+    - Un ticket fuera de su alcance responde `404`, no `403`, para no revelar que existe.
+    - Lo que cada usuario puede hacer con un ticket concreto se devuelve en `allowed`.
 servers:
   - url: http://localhost:8080/api/v1
     description: Desarrollo (Docker)
@@ -42,6 +55,10 @@ tags:
     description: Gestión de usuarios y roles
   - name: Organización
     description: Departamentos y grupos de soporte
+  - name: Tickets
+    description: Incidencias y solicitudes, comentarios, adjuntos e historial
+  - name: Categorías
+    description: Catálogo de categorías de tickets
 
 security:
   - session: []
@@ -566,6 +583,444 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
+  /tickets:
+    get:
+      tags: [Tickets]
+      summary: Lista de tickets visibles
+      description: |
+        Permiso: `tickets.create`. Devuelve solo los tickets que el usuario puede ver (ver
+        «Visibilidad de los tickets»). Los parámetros no válidos se ignoran.
+      operationId: listTickets
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 100 }, description: 'Código (`INC-000042`, `42`) o parte del título.' }
+        - name: status
+          in: query
+          description: '`open` agrupa todos los estados abiertos (todos salvo `resolved` y `closed`).'
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/TicketStatus'
+              - { type: string, enum: [open] }
+        - { name: priority, in: query, schema: { type: string, pattern: '^P[1-9]$' } }
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/TicketType' } }
+        - { name: categoryId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: groupId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: assignee, in: query, schema: { type: string, enum: [me, none] } }
+        - { name: requester, in: query, schema: { type: string, enum: [me] } }
+        - { name: sort, in: query, schema: { type: string, enum: [updated, created, priority], default: updated } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Página de tickets.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/TicketSummary' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Tickets]
+      summary: Abre un ticket
+      description: |
+        Permiso: `tickets.create`. Sin grupo, el ticket va al grupo por defecto de la categoría.
+        Prioridad por defecto: `P3`. Con responsable, el ticket nace `assigned`; si no, `new`.
+
+        `requesterId`, `priority`, `groupId` y `assigneeId` solo los puede enviar el personal de
+        soporte (`tickets.handle` o `tickets.view_all`); un usuario que los envíe recibe `422`.
+      operationId: createTicket
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TicketCreateInput' }
+      responses:
+        '201':
+          description: Ticket creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TicketDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /tickets/catalog:
+    get:
+      tags: [Tickets]
+      summary: Catálogos para los formularios
+      description: 'Permiso: `tickets.create`. Categorías activas y prioridades; los grupos solo para el personal de soporte (lista vacía para el resto).'
+      operationId: ticketCatalog
+      responses:
+        '200':
+          description: Catálogos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      categories:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: { type: integer }
+                            name: { type: string }
+                            description: { type: [string, 'null'] }
+                      priorities:
+                        type: array
+                        items: { $ref: '#/components/schemas/Priority' }
+                      groups:
+                        type: array
+                        items: { $ref: '#/components/schemas/Reference' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /tickets/assignees:
+    get:
+      tags: [Tickets]
+      summary: Personal al que se puede asignar un ticket
+      description: 'Permiso: `tickets.handle` o `tickets.view_all`. Personal de soporte activo miembro de `groupId`. Sin `groupId`, la supervisión recibe todo el personal y un técnico solo a sí mismo.'
+      operationId: ticketAssignees
+      parameters:
+        - { name: groupId, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: Personas asignables, ordenadas por nombre.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Reference' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /tickets/requesters:
+    get:
+      tags: [Tickets]
+      summary: Busca solicitantes
+      description: 'Permiso: `tickets.handle` o `tickets.view_all`. Usuarios activos por nombre o correo (máximo 20), para abrir un ticket en nombre de otra persona.'
+      operationId: ticketRequesters
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+      responses:
+        '200':
+          description: Usuarios encontrados.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        email: { type: string, format: email }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /tickets/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Tickets]
+      summary: Detalle de un ticket
+      description: 'Permiso: `tickets.create` y visibilidad sobre el ticket (si no, `404`). Las notas internas solo aparecen para el personal de soporte con acceso al ticket.'
+      operationId: getTicket
+      responses:
+        '200':
+          description: Ticket con adjuntos, actividad y acciones permitidas.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TicketDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Tickets]
+      summary: Edita un ticket
+      description: |
+        Edición parcial; cada cambio queda en el historial. Permisos por campo:
+
+        - `title` y `description`: el personal con acceso al ticket mientras no esté cerrado; el
+          solicitante solo mientras siga en `new`.
+        - `type`, `categoryId`, `priority` y `assigneeId`: personal de soporte con acceso al ticket.
+          El responsable debe ser personal activo del grupo del ticket. Asignar a otra persona
+          pasa el ticket a `assigned` y quitarla lo devuelve a `new`.
+        - `groupId`: solo supervisión (`tickets.view_all`). Si el responsable no pertenece al nuevo
+          grupo, se le quita.
+
+        Sin permiso para un campo: `403`. Ticket cerrado: `409 ticket_closed`.
+      operationId: updateTicket
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TicketUpdateInput' }
+      responses:
+        '200':
+          description: Ticket actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TicketDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /tickets/{id}/status:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/CsrfToken'
+    post:
+      tags: [Tickets]
+      summary: Cambia el estado
+      description: |
+        Los estados posibles para el usuario actual se devuelven en `allowed.statuses`.
+
+        - Personal de soporte: `in_progress`, `pending` y `resolved` (exigen responsable); con el
+          ticket resuelto, `closed` o `reopened`.
+        - Solicitante: con el ticket resuelto, `closed` (confirma la solución) o `reopened` en los
+          7 días siguientes a la resolución.
+        - `resolved` y `reopened` exigen `comment`, que se guarda como comentario público.
+        - `closed` es definitivo.
+
+        Transición no permitida: `409 invalid_transition`.
+      operationId: changeTicketStatus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { $ref: '#/components/schemas/TicketStatus' }
+                comment: { type: string, maxLength: 5000 }
+      responses:
+        '200':
+          description: Ticket actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TicketDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /tickets/{id}/comments:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/CsrfToken'
+    post:
+      tags: [Tickets]
+      summary: Añade un comentario o una nota interna
+      description: 'Pueden comentar el solicitante y el personal con acceso al ticket. `internal: true` solo para el personal de soporte (si no, `403`). Ticket cerrado: `409 ticket_closed`.'
+      operationId: commentTicket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, maxLength: 5000 }
+                internal: { type: boolean, default: false }
+      responses:
+        '201':
+          description: Comentario añadido; devuelve el ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TicketDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /tickets/{id}/attachments:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/CsrfToken'
+    post:
+      tags: [Tickets]
+      summary: Adjunta un archivo
+      description: |
+        Mismo permiso que comentar. Máximo 10 MiB por archivo y 20 por ticket
+        (`409 attachment_limit`); más grande: `413 payload_too_large`.
+
+        Extensiones admitidas: pdf, png, jpg, jpeg, gif, webp, txt, log, csv, docx, xlsx, pptx,
+        odt, ods y zip. El contenido se comprueba con `finfo` y debe corresponder a la
+        extensión (si no, `422`). El archivo se guarda fuera de la raíz web con un nombre aleatorio.
+      operationId: uploadTicketAttachment
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Archivo adjuntado; devuelve el ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TicketDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413':
+          description: Archivo demasiado grande.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /tickets/{id}/attachments/{attachmentId}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - { name: attachmentId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      tags: [Tickets]
+      summary: Descarga un adjunto
+      description: 'Visibilidad sobre el ticket (si no, `404`). Se sirve siempre como descarga (`Content-Disposition: attachment`, nombre UTF-8 según RFC 5987) y con `X-Content-Type-Options: nosniff`.'
+      operationId: downloadTicketAttachment
+      responses:
+        '200':
+          description: Contenido del archivo.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /ticket-categories:
+    get:
+      tags: [Categorías]
+      summary: Lista de categorías (administración)
+      description: 'Permiso: `categories.manage`. Incluye las inactivas y el número de tickets de cada una.'
+      operationId: listTicketCategories
+      responses:
+        '200':
+          description: Categorías ordenadas por nombre.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/TicketCategory' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Categorías]
+      summary: Crea una categoría
+      description: 'Permiso: `categories.manage`. El nombre es único.'
+      operationId: createTicketCategory
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TicketCategoryInput' }
+      responses:
+        '201':
+          description: Categoría creada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TicketCategory' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /ticket-categories/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/CsrfToken'
+    patch:
+      tags: [Categorías]
+      summary: Edita una categoría
+      description: 'Permiso: `categories.manage`. Desactivarla la oculta al abrir tickets, sin afectar a los existentes.'
+      operationId: updateTicketCategory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TicketCategoryInput' }
+      responses:
+        '200':
+          description: Categoría actualizada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TicketCategory' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Categorías]
+      summary: Elimina una categoría sin tickets
+      description: 'Permiso: `categories.manage`. Con tickets: `409 category_in_use` (desactívala en su lugar).'
+      operationId: deleteTicketCategory
+      responses:
+        '204': { description: Eliminada. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
 components:
   securitySchemes:
     session:
@@ -612,7 +1067,7 @@ components:
 
     Permission:
       type: string
-      enum: [users.view, users.manage, departments.manage, groups.manage]
+      enum: [users.view, users.manage, departments.manage, groups.manage, tickets.create, tickets.handle, tickets.view_all, categories.manage]
 
     NewPassword:
       type: string
@@ -737,6 +1192,154 @@ components:
         name: { type: string, maxLength: 120 }
         description: { type: [string, 'null'], maxLength: 255 }
 
+    Reference:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+
+    TicketType:
+      type: string
+      enum: [incident, request]
+      description: 'Incidencia (código `INC-`) o solicitud (código `SOL-`).'
+
+    TicketStatus:
+      type: string
+      enum: [new, assigned, in_progress, pending, resolved, closed, reopened]
+
+    Priority:
+      type: object
+      properties:
+        code: { type: string, examples: [P1] }
+        name: { type: string, examples: [Crítica] }
+
+    TicketSummary:
+      type: object
+      required: [id, code, type, title, status, priority, category, group, assignee, requester, createdAt, updatedAt, resolvedAt, closedAt]
+      properties:
+        id: { type: integer }
+        code: { type: string, description: 'Derivado del tipo y el id.', examples: [INC-000042] }
+        type: { $ref: '#/components/schemas/TicketType' }
+        title: { type: string }
+        status: { $ref: '#/components/schemas/TicketStatus' }
+        priority: { $ref: '#/components/schemas/Priority' }
+        category:
+          oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/Reference' }]
+        group:
+          oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/Reference' }]
+        assignee:
+          oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/Reference' }]
+        requester: { $ref: '#/components/schemas/Reference' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        resolvedAt: { type: [string, 'null'], format: date-time }
+        closedAt: { type: [string, 'null'], format: date-time }
+
+    TicketDetail:
+      allOf:
+        - $ref: '#/components/schemas/TicketSummary'
+        - type: object
+          required: [description, createdBy, attachments, activity, allowed]
+          properties:
+            description: { type: string }
+            createdBy: { $ref: '#/components/schemas/Reference' }
+            attachments:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: integer }
+                  name: { type: string }
+                  mime: { type: string }
+                  size: { type: integer }
+                  uploadedBy: { $ref: '#/components/schemas/Reference' }
+                  createdAt: { type: string, format: date-time }
+            activity:
+              type: array
+              description: Comentarios y cambios en orden cronológico.
+              items:
+                oneOf:
+                  - type: object
+                    required: [kind, id, author, body, internal, createdAt]
+                    properties:
+                      kind: { const: comment }
+                      id: { type: integer }
+                      author: { $ref: '#/components/schemas/Reference' }
+                      body: { type: string }
+                      internal: { type: boolean }
+                      createdAt: { type: string, format: date-time }
+                  - type: object
+                    required: [kind, id, author, field, oldValue, newValue, createdAt]
+                    properties:
+                      kind: { const: change }
+                      id: { type: integer }
+                      author:
+                        oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/Reference' }]
+                      field:
+                        type: string
+                        enum: [created, title, description, type, category, priority, group, assignee, status]
+                      oldValue: { type: [string, 'null'] }
+                      newValue: { type: [string, 'null'] }
+                      createdAt: { type: string, format: date-time }
+            allowed:
+              type: object
+              description: Acciones que el usuario actual puede hacer sobre este ticket.
+              properties:
+                edit: { type: boolean, description: Editar título y descripción. }
+                classify: { type: boolean, description: 'Cambiar tipo, categoría, prioridad y responsable.' }
+                changeGroup: { type: boolean }
+                statuses:
+                  type: array
+                  items: { $ref: '#/components/schemas/TicketStatus' }
+                comment: { type: boolean }
+                internalNotes: { type: boolean }
+                upload: { type: boolean }
+
+    TicketCreateInput:
+      type: object
+      required: [type, title, description, categoryId]
+      properties:
+        type: { $ref: '#/components/schemas/TicketType' }
+        title: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 10000 }
+        categoryId: { type: integer }
+        requesterId: { type: integer, description: 'Solo personal de soporte. Por defecto, quien lo abre.' }
+        priority: { type: string, description: 'Solo personal de soporte. Por defecto, `P3`.' }
+        groupId: { type: integer, description: 'Solo personal de soporte. Por defecto, el grupo de la categoría.' }
+        assigneeId: { type: integer, description: 'Solo personal de soporte.' }
+
+    TicketUpdateInput:
+      type: object
+      minProperties: 1
+      properties:
+        title: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 10000 }
+        type: { $ref: '#/components/schemas/TicketType' }
+        categoryId: { type: integer }
+        priority: { type: string }
+        groupId: { type: [integer, 'null'] }
+        assigneeId: { type: [integer, 'null'] }
+
+    TicketCategory:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        defaultGroup:
+          oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/Reference' }]
+        isActive: { type: boolean }
+        ticketCount: { type: integer }
+
+    TicketCategoryInput:
+      type: object
+      properties:
+        name: { type: string, maxLength: 120 }
+        description: { type: [string, 'null'], maxLength: 255 }
+        defaultGroupId: { type: [integer, 'null'] }
+        isActive: { type: boolean }
+
     Error:
       type: object
       required: [error]
@@ -788,7 +1391,7 @@ components:
               details:
                 fields: { email: Ya existe un usuario con este correo. }
     Conflict:
-      description: 'La operación no es posible en el estado actual (`last_admin`, `self_action_not_allowed`, `department_in_use`, `group_in_use`).'
+      description: 'La operación no es posible en el estado actual (`last_admin`, `self_action_not_allowed`, `department_in_use`, `group_in_use`, `category_in_use`, `ticket_closed`, `invalid_transition`, `attachment_limit`).'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

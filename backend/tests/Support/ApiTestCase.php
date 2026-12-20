@@ -9,9 +9,12 @@ use Leviair\Kernel;
 use Leviair\Shared\Clock\Clock;
 use Leviair\Shared\Mail\InMemoryMailer;
 use Leviair\Shared\Mail\Mailer;
+use Leviair\Tickets\Service\AttachmentStorage;
 use PDO;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
 use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\UploadedFile;
 
 /**
  * Ejecuta la aplicación Slim en proceso con peticiones PSR-7 (sin servidor HTTP),
@@ -24,6 +27,8 @@ abstract class ApiTestCase extends DatabaseTestCase
     protected FrozenClock $clock;
     protected InMemoryMailer $mailer;
     protected string $clientIp = '203.0.113.10';
+    /** Adjuntos de la prueba: directorio temporal propio, que se borra al terminar. */
+    protected string $uploadsDirectory;
 
     /** @var array<string, string> */
     private array $cookies = [];
@@ -36,6 +41,18 @@ abstract class ApiTestCase extends DatabaseTestCase
         $this->mailer = new InMemoryMailer();
         $this->cookies = [];
         $this->csrfToken = null;
+        $this->uploadsDirectory = sys_get_temp_dir() . '/leviair-uploads-' . bin2hex(random_bytes(6));
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (glob($this->uploadsDirectory . '/*') ?: [] as $file) {
+            unlink($file);
+        }
+        if (is_dir($this->uploadsDirectory)) {
+            rmdir($this->uploadsDirectory);
+        }
+        parent::tearDown();
     }
 
     /**
@@ -69,10 +86,42 @@ abstract class ApiTestCase extends DatabaseTestCase
             $request = $request->withHeader($name, $value);
         }
 
+        return $this->dispatch($request, $containerOverrides);
+    }
+
+    /**
+     * Sube un archivo como lo haría el navegador (multipart/form-data), con la sesión y el token CSRF.
+     */
+    protected function upload(string $path, string $filename, string $contents, string $field = 'file'): ResponseInterface
+    {
+        $temporary = tempnam(sys_get_temp_dir(), 'upl');
+        self::assertIsString($temporary);
+        file_put_contents($temporary, $contents);
+
+        $request = (new ServerRequestFactory())
+            ->createServerRequest('POST', $path, ['REMOTE_ADDR' => $this->clientIp])
+            ->withHeader('Accept', 'application/json')
+            ->withHeader('Content-Type', 'multipart/form-data; boundary=leviair')
+            ->withCookieParams($this->cookies)
+            ->withUploadedFiles([$field => new UploadedFile($temporary, $filename, 'application/octet-stream', strlen($contents), UPLOAD_ERR_OK)]);
+
+        if ($this->csrfToken !== null) {
+            $request = $request->withHeader('X-CSRF-Token', $this->csrfToken);
+        }
+
+        return $this->dispatch($request, []);
+    }
+
+    /**
+     * @param array<string, mixed> $containerOverrides
+     */
+    private function dispatch(ServerRequestInterface $request, array $containerOverrides): ResponseInterface
+    {
         $response = Kernel::create([
             PDO::class => $this->pdo,
             Clock::class => $this->clock,
             Mailer::class => $this->mailer,
+            AttachmentStorage::class => new AttachmentStorage($this->uploadsDirectory),
         ] + $containerOverrides)->handle($request);
 
         $this->storeCookies($response);

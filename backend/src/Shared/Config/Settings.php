@@ -10,7 +10,7 @@ namespace Leviair\Shared\Config;
 final readonly class Settings
 {
     public const string APP_NAME = 'LEVIAIR';
-    public const string APP_VERSION = '0.2.0';
+    public const string APP_VERSION = '0.3.0';
 
     public function __construct(
         public AppEnvironment $environment,
@@ -20,6 +20,7 @@ final readonly class Settings
         public DatabaseSettings $database,
         public SessionSettings $session,
         public MailSettings $mail,
+        public string $uploadsPath,
     ) {}
 
     public static function fromEnv(): self
@@ -47,6 +48,8 @@ final readonly class Settings
             database: DatabaseSettings::fromEnv($environment),
             session: SessionSettings::fromEnv($environment),
             mail: MailSettings::fromEnv(),
+            // Adjuntos fuera de la raíz web (public/).
+            uploadsPath: rtrim(Env::string('UPLOADS_PATH', dirname(__DIR__, 3) . '/storage/uploads'), '/'),
         );
     }
 }

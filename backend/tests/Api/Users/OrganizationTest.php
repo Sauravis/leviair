@@ -78,6 +78,11 @@ final class OrganizationTest extends ApiTestCase
 
         self::assertSame(['user', 'technician', 'supervisor', 'admin'], array_column($roles, 'code'));
         self::assertSame(['Usuario', 'Técnico', 'Supervisor', 'Administrador'], array_column($roles, 'name'));
-        self::assertSame([[], [], ['users.view'], ['departments.manage', 'groups.manage', 'users.manage', 'users.view']], array_column($roles, 'permissions'));
+        self::assertSame([
+            ['tickets.create'],
+            ['tickets.create', 'tickets.handle'],
+            ['tickets.create', 'tickets.handle', 'tickets.view_all', 'users.view'],
+            ['categories.manage', 'departments.manage', 'groups.manage', 'tickets.create', 'tickets.handle', 'tickets.view_all', 'users.manage', 'users.view'],
+        ], array_column($roles, 'permissions'));
     }
 }

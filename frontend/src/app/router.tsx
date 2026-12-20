@@ -7,6 +7,10 @@ import { ForgotPasswordPage } from '@/features/auth/pages/ForgotPasswordPage';
 import { LoginPage } from '@/features/auth/pages/LoginPage';
 import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
 import { HomePage } from '@/features/system/pages/HomePage';
+import { CategoriesPage } from '@/features/tickets/pages/CategoriesPage';
+import { TicketCreatePage } from '@/features/tickets/pages/TicketCreatePage';
+import { TicketDetailPage } from '@/features/tickets/pages/TicketDetailPage';
+import { TicketsListPage } from '@/features/tickets/pages/TicketsListPage';
 import { DepartmentsPage } from '@/features/users/pages/DepartmentsPage';
 import { GroupsPage } from '@/features/users/pages/GroupsPage';
 import { UserCreatePage } from '@/features/users/pages/UserCreatePage';
@@ -38,6 +42,15 @@ export const routes: RouteObject[] = [
               { index: true, element: <HomePage /> },
               { path: 'cuenta', element: <AccountPage /> },
               {
+                path: 'tickets',
+                element: <RequirePermission anyOf={[Permission.TicketsCreate]} />,
+                children: [
+                  { index: true, element: <TicketsListPage /> },
+                  { path: 'nuevo', element: <TicketCreatePage /> },
+                  { path: ':id', element: <TicketDetailPage /> },
+                ],
+              },
+              {
                 path: 'usuarios',
                 element: <RequirePermission anyOf={[Permission.UsersView]} />,
                 children: [
@@ -56,6 +69,10 @@ export const routes: RouteObject[] = [
               {
                 element: <RequirePermission anyOf={[Permission.GroupsManage]} />,
                 children: [{ path: 'grupos', element: <GroupsPage /> }],
+              },
+              {
+                element: <RequirePermission anyOf={[Permission.CategoriesManage]} />,
+                children: [{ path: 'categorias', element: <CategoriesPage /> }],
               },
               { path: '*', element: <NotFoundPage /> },
             ],

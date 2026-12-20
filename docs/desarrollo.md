@@ -52,7 +52,7 @@ Todos los puertos se publican solo en `127.0.0.1`.
 
 ### Usuarios y datos de demostración
 
-`app:demo-reset --force` **borra** usuarios, departamentos, grupos, intentos de inicio de sesión, tokens de recuperación y auditoría, y carga datos de ejemplo. Se niega a ejecutarse con `APP_ENV=production`.
+`app:demo-reset --force` **borra** usuarios, departamentos, grupos, tickets (con sus archivos adjuntos), categorías, intentos de inicio de sesión, tokens de recuperación y auditoría, y carga datos de ejemplo: las cuatro cuentas, categorías con su grupo por defecto y 4 tickets en distintos estados. Se niega a ejecutarse con `APP_ENV=production`.
 
 | Correo | Rol | Contraseña |
 |---|---|---|
@@ -68,6 +68,8 @@ docker compose exec php php bin/console app:create-admin --name="Nombre Apellido
 ```
 
 Los correos (recuperación de contraseña) se ven en Mailpit: http://localhost:8025.
+
+Los adjuntos de los tickets se guardan en `backend/storage/uploads` (ignorado por Git, fuera de la raíz web). Se puede cambiar con `UPLOADS_PATH`.
 
 **Añadir dependencias** (siempre dentro del contenedor, para que los lockfiles sean coherentes con Linux):
 

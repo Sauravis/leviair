@@ -6,7 +6,7 @@ test.describe('Permisos por rol', () => {
   test('un usuario final no ve ni puede abrir la gestión de usuarios', async ({ page }) => {
     await login(page, ACCOUNTS.user);
     const nav = page.getByRole('complementary').getByRole('navigation', { name: 'Principal' });
-    await expect(nav.getByRole('link')).toHaveText(['Inicio', 'Mi cuenta']);
+    await expect(nav.getByRole('link')).toHaveText(['Inicio', 'Tickets', 'Mi cuenta']);
 
     await page.goto('/usuarios');
     await expect(page.getByRole('heading', { name: 'Acceso denegado' })).toBeVisible();

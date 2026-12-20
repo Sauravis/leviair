@@ -34,10 +34,10 @@ describe('Layout de la aplicación', () => {
   });
 
   it.each<[RoleCode, string[]]>([
-    ['user', ['Inicio', 'Mi cuenta']],
-    ['technician', ['Inicio', 'Mi cuenta']],
-    ['supervisor', ['Inicio', 'Usuarios', 'Mi cuenta']],
-    ['admin', ['Inicio', 'Usuarios', 'Departamentos', 'Grupos de soporte', 'Mi cuenta']],
+    ['user', ['Inicio', 'Tickets', 'Mi cuenta']],
+    ['technician', ['Inicio', 'Tickets', 'Mi cuenta']],
+    ['supervisor', ['Inicio', 'Tickets', 'Usuarios', 'Mi cuenta']],
+    ['admin', ['Inicio', 'Tickets', 'Usuarios', 'Departamentos', 'Grupos de soporte', 'Categorías', 'Mi cuenta']],
   ])('muestra al rol %s solo las secciones permitidas', async (role, expected) => {
     mockSession(role);
     renderApp('/');

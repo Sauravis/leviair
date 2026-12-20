@@ -1,0 +1,480 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Leviair\Tickets\Service;
+
+use Leviair\Audit\AuditLogger;
+use Leviair\Auth\Domain\AuthenticatedUser;
+use Leviair\Shared\Clock\Clock;
+use Leviair\Shared\Database\TransactionRunner;
+use Leviair\Shared\Http\ApiException;
+use Leviair\Shared\Http\ClientContext;
+use Leviair\Shared\Http\Input;
+use Leviair\Shared\Http\Pagination;
+use Leviair\Tickets\Domain\Ticket;
+use Leviair\Tickets\Domain\TicketAccess;
+use Leviair\Tickets\Domain\TicketActor;
+use Leviair\Tickets\Domain\TicketPolicy;
+use Leviair\Tickets\Domain\TicketStatus;
+use Leviair\Tickets\Domain\TicketType;
+use Leviair\Tickets\Repository\CategoryRepository;
+use Leviair\Tickets\Repository\PriorityRepository;
+use Leviair\Tickets\Repository\TicketPeopleRepository;
+use Leviair\Tickets\Repository\TicketRepository;
+
+/**
+ * Casos de uso de los tickets: alta, consulta, edición, asignación, estados y comentarios.
+ *
+ * Toda modificación se hace en una transacción que bloquea la fila del ticket, y
+ * las reglas se evalúan sobre el estado bloqueado (TicketPolicy). Cada cambio deja
+ * una entrada en ticket_history (línea de tiempo) y en audit_logs.
+ *
+ * Un ticket que el actor no puede ver responde 404, no 403: no se revela que existe.
+ *
+ * @phpstan-import-type TicketFilters from TicketRepository
+ */
+final readonly class TicketService
+{
+    public const int TITLE_MAX = 200;
+    public const int DESCRIPTION_MAX = 10000;
+    public const int COMMENT_MAX = 5000;
+
+    public function __construct(
+        private TicketRepository $tickets,
+        private CategoryRepository $categories,
+        private PriorityRepository $priorities,
+        private TicketPeopleRepository $people,
+        private AuditLogger $audit,
+        private TransactionRunner $transactions,
+        private Clock $clock,
+    ) {}
+
+    public function actor(AuthenticatedUser $user): TicketActor
+    {
+        return new TicketActor($user, $this->people->groupIdsOf($user->id));
+    }
+
+    /**
+     * @param TicketFilters $filters
+     *
+     * @return array{items: list<array<string, mixed>>, total: int}
+     */
+    public function search(TicketActor $actor, array $filters, Pagination $pagination): array
+    {
+        return $this->tickets->search($actor, $filters, $pagination);
+    }
+
+    /**
+     * Ficha completa: datos, adjuntos, línea de tiempo y acciones permitidas al actor.
+     *
+     * @return array<string, mixed>
+     */
+    public function get(TicketActor $actor, int $id): array
+    {
+        $ticket = $this->visible($actor, $this->tickets->find($id));
+        $detail = $this->tickets->detail($id) ?? throw self::notFound();
+
+        return $detail + [
+            'attachments' => $this->tickets->attachments($id),
+            'activity' => $this->tickets->activity($id, TicketPolicy::canSeeInternalNotes($actor, $ticket)),
+            'allowed' => [
+                'edit' => TicketPolicy::canEditContent($actor, $ticket),
+                'classify' => TicketPolicy::canClassify($actor, $ticket),
+                'changeGroup' => TicketPolicy::canChangeGroup($actor, $ticket),
+                'statuses' => array_map(
+                    static fn(TicketStatus $status): string => $status->value,
+                    TicketPolicy::statusTargets($actor, $ticket, $this->clock->now()),
+                ),
+                'comment' => TicketPolicy::canParticipate($actor, $ticket),
+                'internalNotes' => TicketPolicy::canWriteInternalNotes($actor, $ticket),
+                'upload' => TicketPolicy::canParticipate($actor, $ticket),
+            ],
+        ];
+    }
+
+    /**
+     * Ticket que el actor puede ver (para los adjuntos).
+     */
+    public function visibleTicket(TicketActor $actor, int $id): Ticket
+    {
+        return $this->visible($actor, $this->tickets->find($id));
+    }
+
+    /**
+     * @return array<string, mixed> la ficha del ticket creado
+     */
+    public function create(TicketActor $actor, Input $input, ClientContext $client): array
+    {
+        $type = $input->oneOf('type', TicketType::codes());
+        $title = $input->string('title', self::TITLE_MAX);
+        $description = $input->string('description', self::DESCRIPTION_MAX);
+        $categoryId = $input->int('categoryId');
+
+        // Solo el personal de soporte abre tickets en nombre de otros, con prioridad, grupo o responsable.
+        $staffFields = ['requesterId', 'priority', 'groupId', 'assigneeId'];
+        if (!$actor->isHandler()) {
+            foreach ($staffFields as $field) {
+                if ($input->has($field)) {
+                    $input->addError($field, 'No puedes indicar este dato al abrir un ticket.');
+                }
+            }
+        }
+
+        $requesterId = $input->int('requesterId', required: false) ?? $actor->id();
+        $priority = $input->oneOf('priority', $this->priorities->codes(), required: false) ?? PriorityRepository::DEFAULT_CODE;
+        $groupId = $input->int('groupId', required: false);
+        $assigneeId = $input->int('assigneeId', required: false);
+
+        $category = $categoryId !== null ? $this->categories->find($categoryId) : null;
+        if ($categoryId !== null && ($category === null || !$category['isActive'])) {
+            $input->addError('categoryId', 'Elige una categoría válida.');
+        }
+        if ($requesterId !== $actor->id() && !$this->people->isActiveUser($requesterId)) {
+            $input->addError('requesterId', 'El solicitante no existe o está desactivado.');
+        }
+        if ($groupId !== null && !$this->people->groupExists($groupId)) {
+            $input->addError('groupId', 'El grupo no existe.');
+        }
+        // Sin grupo explícito, el de la categoría.
+        $groupId ??= $category['defaultGroup']['id'] ?? null;
+        if ($assigneeId !== null) {
+            $this->validateAssignee($actor, $input, $assigneeId, $groupId);
+        }
+
+        $input->validate();
+        assert($type !== null && $title !== null && $description !== null && $categoryId !== null);
+
+        $status = $assigneeId !== null ? TicketStatus::Assigned : TicketStatus::New;
+
+        $id = $this->transactions->run(function () use ($actor, $client, $type, $title, $description, $categoryId, $requesterId, $priority, $groupId, $assigneeId, $status): int {
+            $now = $this->now();
+            $id = $this->tickets->insert([
+                'type' => $type,
+                'title' => $title,
+                'description' => $description,
+                'status' => $status->value,
+                'priority_id' => $this->priorities->idOf($priority),
+                'category_id' => $categoryId,
+                'requester_id' => $requesterId,
+                'created_by' => $actor->id(),
+                'group_id' => $groupId,
+                'assignee_id' => $assigneeId,
+                'now' => $now,
+            ]);
+
+            $this->tickets->addHistory($id, $actor->id(), 'created', null, $status->value, $now);
+            $this->audit->record($actor->id(), 'ticket.created', 'ticket', $id, $client, null, [
+                'type' => $type,
+                'title' => $title,
+                'categoryId' => $categoryId,
+                'requesterId' => $requesterId,
+                'priority' => $priority,
+                'groupId' => $groupId,
+                'assigneeId' => $assigneeId,
+                'status' => $status->value,
+            ]);
+
+            return $id;
+        });
+
+        return $this->get($actor, $id);
+    }
+
+    /**
+     * Edición parcial: contenido, clasificación, grupo y responsable. Solo se
+     * modifican los campos presentes, y cada uno exige su permiso.
+     *
+     * @return array<string, mixed> la ficha actualizada
+     */
+    public function update(TicketActor $actor, int $id, Input $input, ClientContext $client): array
+    {
+        $this->transactions->run(function () use ($actor, $id, $input, $client): void {
+            $ticket = $this->visible($actor, $this->tickets->lock($id));
+            self::assertNotClosed($ticket);
+
+            if (($input->has('title') || $input->has('description')) && !TicketPolicy::canEditContent($actor, $ticket)) {
+                throw ApiException::forbidden('Solo puedes modificar el ticket mientras nadie lo haya empezado a atender.');
+            }
+            if (array_filter(['type', 'categoryId', 'priority', 'assigneeId'], $input->has(...)) !== [] && !TicketPolicy::canClassify($actor, $ticket)) {
+                throw ApiException::forbidden();
+            }
+            if ($input->has('groupId') && !TicketPolicy::canChangeGroup($actor, $ticket)) {
+                throw ApiException::forbidden('Solo la supervisión puede mover un ticket a otro grupo.');
+            }
+
+            $title = $input->string('title', self::TITLE_MAX, required: false);
+            $description = $input->string('description', self::DESCRIPTION_MAX, required: false);
+            $type = $input->oneOf('type', TicketType::codes(), required: false);
+            $categoryId = $input->int('categoryId', required: false);
+            $priority = $input->oneOf('priority', $this->priorities->codes(), required: false);
+            $groupId = $input->has('groupId') ? $input->int('groupId', required: false) : $ticket->groupId;
+            $assigneeId = $input->has('assigneeId') ? $input->int('assigneeId', required: false) : $ticket->assigneeId;
+
+            foreach (['title' => $title, 'description' => $description] as $field => $value) {
+                if ($input->has($field) && $value === null) {
+                    $input->addError($field, 'Este campo es obligatorio.');
+                }
+            }
+            if ($categoryId !== null && $categoryId !== $ticket->categoryId && ($this->categories->find($categoryId)['isActive'] ?? false) !== true) {
+                $input->addError('categoryId', 'Elige una categoría válida.');
+            }
+            if ($groupId !== null && $groupId !== $ticket->groupId && !$this->people->groupExists($groupId)) {
+                $input->addError('groupId', 'El grupo no existe.');
+            }
+
+            // Si el ticket cambia de grupo y su responsable no es de él, queda sin responsable.
+            if ($groupId !== $ticket->groupId && !$input->has('assigneeId') && $assigneeId !== null && !$this->people->isAssignable($assigneeId, $groupId)) {
+                $assigneeId = null;
+            }
+            if ($assigneeId !== null && $assigneeId !== $ticket->assigneeId) {
+                $this->validateAssignee($actor, $input, $assigneeId, $groupId);
+            }
+            if ($assigneeId === null && $ticket->assigneeId !== null && !$ticket->status->isOpen()) {
+                $input->addError('assigneeId', 'Un ticket resuelto debe conservar un responsable.');
+            }
+            $input->validate();
+
+            $status = self::statusAfterAssignment($ticket, $assigneeId);
+
+            $changes = array_filter([
+                'title' => $title !== null && $title !== $ticket->title ? [$ticket->title, $title] : null,
+                'description' => $description !== null && $description !== $ticket->description ? [null, null] : null,
+                'type' => $type !== null && $type !== $ticket->type->value ? [$ticket->type->value, $type] : null,
+                'priority' => $priority !== null && $priority !== $ticket->priorityCode ? [$ticket->priorityCode, $priority] : null,
+                'category' => $categoryId !== null && $categoryId !== $ticket->categoryId
+                    ? [$this->people->categoryName($ticket->categoryId), $this->people->categoryName($categoryId)] : null,
+                'group' => $groupId !== $ticket->groupId ? [$this->people->groupName($ticket->groupId), $this->people->groupName($groupId)] : null,
+                'assignee' => $assigneeId !== $ticket->assigneeId ? [$this->people->userName($ticket->assigneeId), $this->people->userName($assigneeId)] : null,
+                'status' => $status !== $ticket->status ? [$ticket->status->value, $status->value] : null,
+            ]);
+
+            if ($changes === []) {
+                return;
+            }
+
+            $now = $this->now();
+            $this->tickets->update($id, array_filter([
+                'title' => $title,
+                'description' => $description,
+                'type' => $type,
+                'priority_id' => $priority !== null ? $this->priorities->idOf($priority) : null,
+                'category_id' => $categoryId,
+            ], static fn(mixed $value): bool => $value !== null) + [
+                'group_id' => $groupId,
+                'assignee_id' => $assigneeId,
+                'status' => $status->value,
+                'updated_at' => $now,
+            ]);
+
+            foreach ($changes as $field => [$old, $new]) {
+                $this->tickets->addHistory($id, $actor->id(), $field, $old, $new, $now);
+            }
+            $this->audit->record(
+                $actor->id(),
+                'ticket.updated',
+                'ticket',
+                $id,
+                $client,
+                array_map(static fn(array $change): ?string => $change[0], $changes),
+                array_map(static fn(array $change): ?string => $change[1], $changes),
+            );
+        });
+
+        return $this->get($actor, $id);
+    }
+
+    /**
+     * Cambio de estado con las transiciones permitidas al actor. Resolver y reabrir
+     * exigen un comentario, que queda como comentario público.
+     *
+     * @return array<string, mixed> la ficha actualizada
+     */
+    public function changeStatus(TicketActor $actor, int $id, Input $input, ClientContext $client): array
+    {
+        $this->transactions->run(function () use ($actor, $id, $input, $client): void {
+            $ticket = $this->visible($actor, $this->tickets->lock($id));
+            self::assertNotClosed($ticket);
+
+            $code = $input->oneOf('status', TicketStatus::codes());
+            $comment = $input->string('comment', self::COMMENT_MAX, required: false);
+            $input->validate();
+            assert($code !== null);
+
+            $target = TicketStatus::from($code);
+            if ($target === $ticket->status) {
+                return;
+            }
+
+            if (!in_array($target, TicketPolicy::statusTargets($actor, $ticket, $this->clock->now()), true)) {
+                throw ApiException::conflict('invalid_transition', self::transitionError($ticket, $target));
+            }
+            if ($target->requiresComment() && $comment === null) {
+                throw ApiException::validation(['comment' => $target === TicketStatus::Resolved
+                    ? 'Explica cómo se ha resuelto.'
+                    : 'Explica por qué no está resuelto.']);
+            }
+
+            $now = $this->now();
+            $this->tickets->update($id, [
+                'status' => $target->value,
+                'resolved_at' => $target === TicketStatus::Resolved ? $now : ($target === TicketStatus::Reopened ? null : $this->resolvedAt($ticket)),
+                'closed_at' => $target === TicketStatus::Closed ? $now : null,
+                'updated_at' => $now,
+            ]);
+            $this->tickets->addHistory($id, $actor->id(), 'status', $ticket->status->value, $target->value, $now);
+            if ($comment !== null) {
+                $this->tickets->addComment($id, $actor->id(), $comment, false, $now);
+            }
+            $this->audit->record($actor->id(), 'ticket.status_changed', 'ticket', $id, $client, ['status' => $ticket->status->value], ['status' => $target->value]);
+        });
+
+        return $this->get($actor, $id);
+    }
+
+    /**
+     * Comentario público o nota interna (solo personal de soporte).
+     *
+     * @return array<string, mixed> la ficha actualizada
+     */
+    public function comment(TicketActor $actor, int $id, Input $input): array
+    {
+        $this->transactions->run(function () use ($actor, $id, $input): void {
+            $ticket = $this->visible($actor, $this->tickets->lock($id));
+            self::assertNotClosed($ticket);
+
+            $body = $input->string('body', self::COMMENT_MAX);
+            $internal = $input->bool('internal', required: false) ?? false;
+            $input->validate();
+            assert($body !== null);
+
+            if ($internal && !TicketPolicy::canWriteInternalNotes($actor, $ticket)) {
+                throw ApiException::forbidden('Solo el personal de soporte puede escribir notas internas.');
+            }
+
+            $now = $this->now();
+            $this->tickets->addComment($id, $actor->id(), $body, $internal, $now);
+            $this->tickets->update($id, ['updated_at' => $now]);
+        });
+
+        return $this->get($actor, $id);
+    }
+
+    /**
+     * Datos para los formularios de tickets.
+     *
+     * @return array{categories: list<array{id: int, name: string, description: string|null}>, priorities: list<array{code: string, name: string}>, groups: list<array{id: int, name: string}>}
+     */
+    public function catalog(TicketActor $actor): array
+    {
+        return [
+            'categories' => array_map(
+                static fn(array $category): array => ['id' => $category['id'], 'name' => $category['name'], 'description' => $category['description']],
+                $this->categories->all(activeOnly: true),
+            ),
+            'priorities' => $this->priorities->all(),
+            'groups' => $actor->isHandler() ? $this->people->groups() : [],
+        ];
+    }
+
+    /**
+     * Posibles responsables: miembros del grupo (o todo el personal, para la supervisión).
+     *
+     * @return list<array{id: int, name: string}>
+     */
+    public function assignees(TicketActor $actor, ?int $groupId): array
+    {
+        if ($groupId === null && !$actor->seesAll()) {
+            return array_values(array_filter($this->people->assignees(null), static fn(array $user): bool => $user['id'] === $actor->id()));
+        }
+
+        return $this->people->assignees($groupId);
+    }
+
+    /**
+     * @return list<array{id: int, name: string, email: string}>
+     */
+    public function requesters(string $search): array
+    {
+        return $this->people->requesters($search);
+    }
+
+    /**
+     * El responsable debe ser personal de soporte activo y miembro del grupo del ticket.
+     * Un ticket sin grupo solo lo puede asignar la supervisión (o un técnico a sí mismo).
+     */
+    private function validateAssignee(TicketActor $actor, Input $input, int $assigneeId, ?int $groupId): void
+    {
+        if ($groupId === null && !$actor->seesAll() && $assigneeId !== $actor->id()) {
+            $input->addError('assigneeId', 'Asigna antes el ticket a un grupo de soporte.');
+
+            return;
+        }
+
+        if (!$this->people->isAssignable($assigneeId, $groupId)) {
+            $input->addError('assigneeId', $groupId === null
+                ? 'El responsable debe ser personal de soporte activo.'
+                : 'El responsable debe ser un técnico activo del grupo del ticket.');
+        }
+    }
+
+    /**
+     * Asignar a una persona deja el ticket «Asignado» (aún no empezado); quitar el
+     * responsable lo devuelve a «Nuevo». Pendiente y los estados finales no cambian.
+     */
+    private static function statusAfterAssignment(Ticket $ticket, ?int $assigneeId): TicketStatus
+    {
+        if ($assigneeId === $ticket->assigneeId || !$ticket->status->isOpen()) {
+            return $ticket->status;
+        }
+
+        if ($assigneeId === null) {
+            return TicketStatus::New;
+        }
+
+        return $ticket->status === TicketStatus::Pending ? TicketStatus::Pending : TicketStatus::Assigned;
+    }
+
+    private function visible(TicketActor $actor, ?Ticket $ticket): Ticket
+    {
+        if ($ticket === null || TicketPolicy::access($actor, $ticket) === TicketAccess::None) {
+            throw self::notFound();
+        }
+
+        return $ticket;
+    }
+
+    private static function assertNotClosed(Ticket $ticket): void
+    {
+        if ($ticket->status === TicketStatus::Closed) {
+            throw ApiException::conflict('ticket_closed', 'El ticket está cerrado y ya no admite cambios.');
+        }
+    }
+
+    private static function transitionError(Ticket $ticket, TicketStatus $target): string
+    {
+        if ($target->requiresAssignee() && $ticket->assigneeId === null) {
+            return 'Asigna antes un responsable al ticket.';
+        }
+        if ($target === TicketStatus::Reopened && $ticket->status === TicketStatus::Resolved) {
+            return sprintf('El plazo para reabrir el ticket (%d días desde su resolución) ha terminado.', TicketPolicy::REOPEN_DAYS);
+        }
+
+        return 'Este cambio de estado no está permitido.';
+    }
+
+    private function resolvedAt(Ticket $ticket): ?string
+    {
+        return $ticket->resolvedAt?->format('Y-m-d H:i:s');
+    }
+
+    private static function notFound(): ApiException
+    {
+        return ApiException::notFound('Ticket no encontrado.');
+    }
+
+    private function now(): string
+    {
+        return $this->clock->now()->format('Y-m-d H:i:s');
+    }
+}
