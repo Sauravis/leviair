@@ -5,6 +5,7 @@ import { Link, useLocation, useParams } from 'react-router';
 import { ApiError } from '@/api/client';
 import { Button } from '@/components/ui/Button';
 import { Alert, Card, Spinner } from '@/components/ui/layout';
+import { AuditTrailLink } from '@/features/audit/components/AuditTrailLink';
 import { TicketStatusBadge } from '@/features/tickets/components/badges';
 import type { Feedback } from '@/features/tickets/components/useTicketAction';
 import { es } from '@/i18n/es';
@@ -51,6 +52,7 @@ export function AssetDetailPage() {
           <span className="text-sm text-slate-600">
             {es.assets.types[asset.type]} · {asset.category.name}
           </span>
+          <AuditTrailLink entityType="asset" id={asset.id} />
         </div>
       </header>
 

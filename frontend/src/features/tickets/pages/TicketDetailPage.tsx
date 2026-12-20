@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import { Button } from '@/components/ui/Button';
 import { TextareaField, TextField } from '@/components/ui/fields';
 import { Alert, Card, Spinner } from '@/components/ui/layout';
+import { AuditTrailLink } from '@/features/audit/components/AuditTrailLink';
 import { es } from '@/i18n/es';
 
 import { ticketsApi, useTicket, type Ticket } from '../api';
@@ -52,6 +53,7 @@ export function TicketDetailPage() {
           <span className="text-sm text-slate-600">
             {es.tickets.types[ticket.type]} · {ticket.category.name}
           </span>
+          <AuditTrailLink entityType="ticket" id={ticket.id} />
         </div>
       </header>
 

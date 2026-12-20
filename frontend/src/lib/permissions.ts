@@ -16,6 +16,7 @@ export const Permission = {
   AssetsRepair: 'assets.repair',
   AssetsManage: 'assets.manage',
   AssetCatalogsManage: 'asset_catalogs.manage',
+  AuditView: 'audit.view',
 } as const;
 
 export type PermissionCode = (typeof Permission)[keyof typeof Permission];

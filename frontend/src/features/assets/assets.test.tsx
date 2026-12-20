@@ -308,6 +308,20 @@ describe('Inventario', () => {
     expect(await screen.findByRole('heading', { name: 'Acceso denegado' })).toBeInTheDocument();
   });
 
+  it.each([
+    ['admin', true],
+    ['supervisor', false],
+  ] as const)('el enlace a la auditoría del activo solo aparece con audit.view (%s)', async (role, visible) => {
+    mockSession(role);
+    serveAsset(makeAsset());
+    renderApp('/activos/7');
+
+    await screen.findByRole('heading', { name: 'Lenovo ThinkPad T14' });
+    const link = screen.queryByRole('link', { name: 'Ver auditoría' });
+    if (visible) expect(link).toHaveAttribute('href', '/auditoria?entidad=asset&id=7');
+    else expect(link).not.toBeInTheDocument();
+  });
+
   it('la administración crea una ubicación', async () => {
     mockSession('admin');
     let sent: unknown = null;

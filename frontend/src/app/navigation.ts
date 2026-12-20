@@ -20,6 +20,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/categorias-activos', label: es.nav.assetCategories, anyOf: [Permission.AssetCatalogsManage] },
   { to: '/ubicaciones', label: es.nav.locations, anyOf: [Permission.AssetCatalogsManage] },
   { to: '/sla', label: es.nav.sla, anyOf: [Permission.SlaManage, Permission.TicketsViewAll, Permission.TicketsHandle] },
+  { to: '/auditoria', label: es.nav.audit, anyOf: [Permission.AuditView] },
   { to: '/notificaciones', label: es.nav.notifications },
   { to: '/cuenta', label: es.nav.account },
 ];

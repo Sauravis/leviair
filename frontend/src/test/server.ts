@@ -8,7 +8,7 @@ import { Permission, type RoleCode } from '@/lib/permissions';
 export const healthyResponse: Health = {
   status: 'ok',
   service: 'LEVIAIR',
-  version: '0.5.0',
+  version: '0.6.0',
   checks: { database: 'ok' },
   time: '2026-12-20T10:00:00+00:00',
 };
@@ -33,6 +33,7 @@ const ROLE_PERMISSIONS: Record<RoleCode, string[]> = {
     Permission.AssetsManage,
     Permission.AssetsRepair,
     Permission.AssetsView,
+    Permission.AuditView,
     Permission.CategoriesManage,
     Permission.DepartmentsManage,
     Permission.GroupsManage,
