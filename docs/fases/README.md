@@ -1,0 +1,20 @@
+# Plan por fases
+
+Una fase solo se cierra si cumple la **definición de terminado**:
+
+1. **Funcional:** todo el alcance se puede usar de principio a fin en Docker, con datos de semilla.
+2. **Probada:** la CI está en verde, se cumple la cobertura mínima y los flujos críticos tienen pruebas end-to-end (desde la fase 1).
+3. **Documentada:** OpenAPI, `docs/fases/fase-N.md`, los ADR necesarios y el CHANGELOG están actualizados.
+4. **Revisada:** PR revisada, merge a `main` y etiqueta `v0.N.0`.
+5. **Sin deuda alta abierta.**
+
+| Fase | Alcance | Estado |
+|---|---|---|
+| [0 · Base](fase-0.md) | Docker, esqueletos, pruebas, CI y documentación | ✅ Completada (pendiente de PR y etiqueta) |
+| 1 · Autenticación y usuarios | Sesiones, CSRF, roles y permisos, usuarios, departamentos, grupos y Playwright | Pendiente |
+| 2 · Tickets y portal | Portal de autoservicio, tickets, estados, comentarios, adjuntos e historial | Pendiente |
+| 3 · Asignación y SLA | Bandejas, asignación, matriz de prioridad, SLA, worker y notificaciones | Pendiente |
+| 4 · Activos | Inventario, asignaciones y vínculo con tickets | Pendiente |
+| 5 · Auditoría | Registro global y visor | Pendiente |
+| 6 · Dashboard, informes y búsqueda | KPIs, gráficas, búsqueda y exportación | Pendiente |
+| 7 · Producción | Compose de producción, HTTPS, CSP estricta, copias de seguridad y endurecimiento | Pendiente |

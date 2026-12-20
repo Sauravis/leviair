@@ -1,0 +1,12 @@
+# Registro de decisiones de arquitectura (ADR)
+
+Cada decisión relevante se documenta en un archivo numerado con: contexto, decisión, alternativas y consecuencias.
+
+| Nº | Decisión | Estado |
+|---|---|---|
+| [0001](0001-backend-slim4-por-capas.md) | Backend con Slim 4 y arquitectura por capas simple | Aceptada |
+| [0002](0002-autenticacion-con-sesiones-php.md) | Autenticación con sesiones PHP en lugar de JWT | Aceptada |
+| [0003](0003-estrategia-de-pruebas-y-ci.md) | Estrategia de pruebas y CI desde la fase 0 | Aceptada |
+| [0004](0004-entorno-docker-mismo-origen.md) | Entorno Docker con Nginx como origen único | Aceptada |
+
+Plantilla para nuevas decisiones: copia un ADR existente y conserva las secciones.

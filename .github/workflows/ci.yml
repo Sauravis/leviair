@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (PHP 8.4)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: leviair_test
+          MYSQL_USER: leviair
+          MYSQL_PASSWORD: ci_password
+          MYSQL_ROOT_PASSWORD: ci_root_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci_root_password --silent"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: leviair_test
+      DB_TEST_DATABASE: leviair_test
+      DB_USERNAME: leviair
+      DB_PASSWORD: ci_password
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, intl
+          coverage: pcov
+          tools: composer:v2
+
+      - name: Caché de Composer
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/composer
+          key: composer-${{ hashFiles('backend/composer.lock') }}
+
+      - run: composer validate --strict
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: composer audit
+      - name: Estilo (PHP-CS-Fixer)
+        run: composer cs
+      - name: Análisis estático (PHPStan)
+        run: composer analyse -- --no-progress
+      - name: Pruebas (PHPUnit) con cobertura
+        run: composer test:coverage -- --colors=never
+      - name: Migraciones (Phinx)
+        run: vendor/bin/phinx migrate -e testing
+
+  frontend:
+    name: Frontend (Node 22)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - name: Tipos (TypeScript)
+        run: npm run typecheck
+      - name: Lint (ESLint)
+        run: npm run lint
+      - name: Pruebas (Vitest)
+        run: npm test
+      - name: Build de producción
+        run: npm run build
+
+  docker:
+    name: Entorno Docker (smoke test)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Crear .env de CI
+        run: |
+          cp .env.example .env
+          sed -i "s/^DB_PASSWORD=.*/DB_PASSWORD=ci_$(openssl rand -hex 12)/" .env
+          sed -i "s/^DB_ROOT_PASSWORD=.*/DB_ROOT_PASSWORD=ci_$(openssl rand -hex 12)/" .env
+      - name: Levantar servicios
+        run: docker compose up -d --build --wait --wait-timeout 600
+      - name: La API responde a través de Nginx
+        run: |
+          curl -fsS http://localhost:8080/api/v1/health | tee /dev/stderr | grep -q '"database":"ok"'
+      - name: La SPA se sirve a través de Nginx
+        run: |
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          curl -fsS -o /dev/null http://localhost:8080/src/main.tsx
+      - name: Pruebas del backend dentro del contenedor
+        run: docker compose exec -T php composer test -- --colors=never
+      - name: Logs en caso de fallo
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Apagar
+        if: always()
+        run: docker compose down -v

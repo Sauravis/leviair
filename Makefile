@@ -1,0 +1,56 @@
+# Atajos de desarrollo. Equivalentes sin make en docs/desarrollo.md.
+.PHONY: help up down restart logs ps sh-php sh-node install migrate migrate-test test test-backend test-frontend qa qa-backend qa-frontend fix
+
+DC = docker compose
+
+help: ## Muestra esta ayuda
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
+
+up: ## Levanta todos los servicios y espera a que estén sanos
+	$(DC) up -d --build --wait
+
+down: ## Detiene los servicios (conserva los datos)
+	$(DC) down
+
+restart: down up ## Reinicia los servicios
+
+logs: ## Muestra los logs en tiempo real
+	$(DC) logs -f
+
+ps: ## Estado de los servicios
+	$(DC) ps
+
+sh-php: ## Shell en el contenedor PHP
+	$(DC) exec php sh
+
+sh-node: ## Shell en el contenedor Node
+	$(DC) exec node sh
+
+install: ## Reinstala dependencias de backend y frontend
+	$(DC) exec php composer install
+	$(DC) exec node npm install
+
+migrate: ## Ejecuta migraciones en la base de datos de desarrollo
+	$(DC) exec php composer migrate
+
+migrate-test: ## Ejecuta migraciones en la base de datos de pruebas
+	$(DC) exec php composer migrate:test
+
+test: test-backend test-frontend ## Ejecuta todas las pruebas
+
+test-backend: ## Pruebas del backend (PHPUnit)
+	$(DC) exec -T php composer test
+
+test-frontend: ## Pruebas del frontend (Vitest)
+	$(DC) exec -T node npm test
+
+qa: qa-backend qa-frontend ## Control de calidad completo (igual que la CI)
+
+qa-backend: ## Estilo, análisis estático y pruebas del backend
+	$(DC) exec -T php composer qa
+
+qa-frontend: ## Tipos, lint, pruebas y build del frontend
+	$(DC) exec -T node sh -c "npm run typecheck && npm run lint && npm test && npm run build"
+
+fix: ## Corrige el estilo del código PHP automáticamente
+	$(DC) exec -T php composer cs:fix
