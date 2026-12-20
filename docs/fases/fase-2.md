@@ -94,7 +94,7 @@ Los datos de demostración incluyen 4 tickets en distintos estados y las categor
 
 | Suite | Pruebas | Resultado |
 |---|---|---|
-| Backend: Unit, Integration y Api (PHPUnit 12.5) | 181 pruebas, 3096 aserciones (69 nuevas) | ✅ |
+| Backend: Unit, Integration y Api (PHPUnit 12.5) | 182 pruebas, 3116 aserciones (70 nuevas) | ✅ |
 | Cobertura de líneas del backend (`src/`) | 89,6 % (módulo de tickets entre 85 y 100 %) | ✅ |
 | PHPStan nivel 8 y PHP-CS-Fixer | 0 errores | ✅ |
 | Frontend: Vitest + MSW | 64 pruebas (12 nuevas) | ✅ |
@@ -107,7 +107,7 @@ Qué cubren las pruebas de backend:
 - **ciclo de vida:** creación (grupo por defecto, prioridad, en nombre de otro), asignación y reasignación, cambio de grupo, cada transición con sus condiciones, comentarios obligatorios, ticket cerrado, historial y auditoría;
 - **autorización:** `404` para tickets ajenos, campos de soporte rechazados al usuario, notas internas ocultas, técnico de otro grupo, asignación fuera del grupo y cambio de grupo solo para la supervisión;
 - **listado:** visibilidad por rol, búsqueda por código y título, filtros, vistas, orden y paginación;
-- **adjuntos:** subida y descarga, cabeceras, lista blanca, contenido que no corresponde a la extensión, tamaño, límite por ticket, CSRF y visibilidad;
+- **adjuntos:** subida y descarga, cabeceras, limpieza del nombre original (rutas, controles y caracteres de dirección Unicode), lista blanca, contenido que no corresponde a la extensión, tamaño, límite por ticket, CSRF y visibilidad;
 - **categorías:** CRUD, nombre único, borrado con tickets y permisos.
 
 Escenarios extremo a extremo nuevos:

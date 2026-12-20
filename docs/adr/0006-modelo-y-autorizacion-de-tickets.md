@@ -73,7 +73,7 @@ Si se cambia el tipo de un ticket, cambia su prefijo pero no el número, de modo
 
 ### 5. Adjuntos
 
-- Se guardan **fuera de la raíz web**, en `UPLOADS_PATH` (por defecto `backend/storage/uploads`), con un nombre aleatorio de 64 caracteres hexadecimales. El nombre original solo se guarda en la base de datos.
+- Se guardan **fuera de la raíz web**, en `UPLOADS_PATH` (por defecto `backend/storage/uploads`), con un nombre aleatorio de 64 caracteres hexadecimales. El nombre original solo se guarda en la base de datos. Antes se le quitan las rutas, los caracteres de control y los de formato Unicode (como U+202E, que invierte la dirección del texto y permitiría disfrazar la extensión).
 - Lista blanca de extensiones (imágenes, PDF, texto, CSV, Office, OpenDocument y ZIP). Además, el contenido se comprueba con `finfo`: el tipo MIME detectado debe corresponder a la extensión y se guarda el MIME canónico, no el que envía el navegador.
 - Límites: 10 MiB por archivo (`413`) y 20 por ticket (`409 attachment_limit`). Nginx (`client_max_body_size 12m`) y PHP (`upload_max_filesize = 10M`) están configurados de forma coherente.
 - Se descargan solo a través de `GET /tickets/{id}/attachments/{attachmentId}`, que aplica la misma visibilidad que el ticket. Se responde siempre con `Content-Disposition: attachment` (nombre UTF-8 según RFC 5987) y `X-Content-Type-Options: nosniff`, para que el navegador nunca interprete un archivo como HTML.

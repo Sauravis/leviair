@@ -168,12 +168,14 @@ final readonly class AttachmentService
     }
 
     /**
-     * Nombre original sin rutas ni caracteres de control, para mostrarlo y descargarlo.
+     * Nombre original sin rutas, caracteres de control ni de formato Unicode, para
+     * mostrarlo y descargarlo. Los de formato incluyen los de dirección (U+202E…),
+     * con los que «factura‮fdp.zip» se vería como «facturapiz.pdf».
      */
     private static function cleanName(?string $name): string
     {
         $name = basename(str_replace('\\', '/', (string) $name));
-        $name = trim((string) preg_replace('/[\x00-\x1F\x7F"]/u', '', $name));
+        $name = trim((string) preg_replace('/[\p{Cc}\p{Cf}"]/u', '', $name));
 
         if ($name === '' || $name === '.' || $name === '..') {
             return 'archivo';

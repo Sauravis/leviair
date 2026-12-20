@@ -52,6 +52,23 @@ final class TicketAttachmentTest extends TicketApiTestCase
     }
 
     #[Test]
+    public function limpia_el_nombre_original_de_rutas_y_caracteres_invisibles(): void
+    {
+        $id = $this->ticketOpenedBy($this->user);
+
+        // Ruta relativa, controles ASCII y C1, comillas, U+202E (invierte la dirección del texto) y espacio de ancho cero.
+        $name = "..\\..\\tmp/../in\u{202E}forme\x01\u{0085}\"final\u{200B}.txt";
+        $ticket = $this->data($this->upload("/api/v1/tickets/{$id}/attachments", $name, "texto\n"));
+
+        self::assertIsArray($ticket['attachments']);
+        self::assertIsArray($ticket['attachments'][0]);
+        self::assertSame('informefinal.txt', $ticket['attachments'][0]['name']);
+
+        $download = $this->request('GET', "/api/v1/tickets/{$id}/attachments/{$ticket['attachments'][0]['id']}");
+        self::assertSame("attachment; filename=\"informefinal.txt\"; filename*=UTF-8''informefinal.txt", $download->getHeaderLine('Content-Disposition'));
+    }
+
+    #[Test]
     public function solo_quien_ve_el_ticket_descarga_sus_adjuntos(): void
     {
         $id = $this->ticketOpenedBy($this->user);

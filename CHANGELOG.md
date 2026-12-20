@@ -28,7 +28,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 - Administración de categorías (`categories.manage`).
 - Nuevos permisos `tickets.create`, `tickets.handle`, `tickets.view_all` y `categories.manage`.
 - `app:demo-reset` carga categorías y 4 tickets de ejemplo, y borra los adjuntos anteriores.
-- Pruebas: 181 de backend (69 nuevas), 64 de frontend (12 nuevas) y 8 escenarios de Playwright (2 nuevos).
+- Pruebas: 182 de backend (70 nuevas), 64 de frontend (12 nuevas) y 8 escenarios de Playwright (2 nuevos).
 - Documentación: ADR 0006, fase 2 y OpenAPI 0.3.0.
 
 ### Cambiado
