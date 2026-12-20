@@ -7,9 +7,14 @@ namespace Leviair\Console;
 use Leviair\Shared\Config\Settings;
 use Leviair\Shared\Http\ClientContext;
 use Leviair\Shared\Http\Input;
+use Leviair\Tickets\Domain\TicketActor;
+use Leviair\Tickets\Repository\CategoryRepository;
+use Leviair\Tickets\Service\TicketService;
 use Leviair\Users\Repository\DepartmentRepository;
 use Leviair\Users\Repository\SupportGroupRepository;
+use Leviair\Users\Repository\UserRepository;
 use Leviair\Users\Service\UserService;
+use LogicException;
 use PDO;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -29,7 +34,10 @@ final class DemoResetCommand extends Command
     public const string DEMO_PASSWORD = 'Leviair.Demo.2026';
 
     /** Tablas que se vacían, en orden compatible con las claves foráneas. */
-    private const array TABLES = ['support_group_user', 'password_resets', 'login_attempts', 'audit_logs', 'users', 'support_groups', 'departments'];
+    private const array TABLES = [
+        'ticket_history', 'ticket_attachments', 'ticket_comments', 'tickets', 'ticket_categories',
+        'support_group_user', 'password_resets', 'login_attempts', 'audit_logs', 'users', 'support_groups', 'departments',
+    ];
 
     public function __construct(
         private readonly PDO $pdo,
@@ -37,6 +45,9 @@ final class DemoResetCommand extends Command
         private readonly UserService $users,
         private readonly DepartmentRepository $departments,
         private readonly SupportGroupRepository $groups,
+        private readonly CategoryRepository $categories,
+        private readonly UserRepository $userRepository,
+        private readonly TicketService $tickets,
     ) {
         parent::__construct();
     }
@@ -72,7 +83,15 @@ final class DemoResetCommand extends Command
         $this->departments->insert('Recursos Humanos', $now);
         $n1 = $this->groups->insert('Soporte N1', 'Primer nivel: atención y resolución inicial', $now);
         $n2 = $this->groups->insert('Soporte N2', 'Segundo nivel: incidencias complejas', $now);
-        $this->groups->insert('Redes y Comunicaciones', null, $now);
+        $network = $this->groups->insert('Redes y Comunicaciones', null, $now);
+
+        $categories = [
+            'hardware' => $this->categories->insert('Hardware', 'Equipos, periféricos e impresoras', $n1, true, $now),
+            'software' => $this->categories->insert('Software', 'Aplicaciones, instalaciones y licencias', $n1, true, $now),
+            'network' => $this->categories->insert('Red y conectividad', 'Wifi, VPN, cableado e Internet', $network, true, $now),
+            'access' => $this->categories->insert('Cuentas y accesos', 'Altas, permisos y contraseñas de otros sistemas', $n1, true, $now),
+            'other' => $this->categories->insert('Otros', null, null, true, $now),
+        ];
 
         $demoUsers = [
             ['Ana Administradora', 'admin@leviair.local', 'admin', $systems, []],
@@ -82,22 +101,94 @@ final class DemoResetCommand extends Command
         ];
 
         $rows = [];
+        $ids = [];
         foreach ($demoUsers as [$name, $email, $role, $departmentId, $groupIds]) {
-            $this->users->create(null, new Input([
+            $ids[$role] = (int) $this->users->create(null, new Input([
                 'name' => $name,
                 'email' => $email,
                 'password' => self::DEMO_PASSWORD,
                 'role' => $role,
                 'departmentId' => $departmentId,
                 'groupIds' => $groupIds,
-            ]), ClientContext::system());
+            ]), ClientContext::system())['id'];
             $rows[] = [$email, $role];
         }
+
+        $this->loadTickets($ids, $categories);
+        $this->purgeUploads();
 
         $io->success('Datos de demostración cargados.');
         $io->table(['Correo', 'Rol'], $rows);
         $io->writeln(sprintf('Contraseña de todos los usuarios de demostración: <info>%s</info>', self::DEMO_PASSWORD));
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * Tickets de ejemplo en distintos estados, creados con los mismos casos de uso que
+     * la API (dejan su historial). Ulises es el solicitante; Teresa (N1) los atiende.
+     *
+     * @param array<string, int> $users      código de rol => id
+     * @param array<string, int> $categories clave => id
+     */
+    private function loadTickets(array $users, array $categories): void
+    {
+        $client = ClientContext::system();
+        $requester = $this->actor($users['user']);
+        $technician = $this->actor($users['technician']);
+        $open = fn(array $data): int => (int) $this->tickets->create($requester, new Input($data), $client)['id'];
+
+        $open([
+            'type' => 'incident',
+            'title' => 'La impresora de la segunda planta no imprime',
+            'description' => 'Los trabajos se quedan en cola y la impresora muestra el aviso «Error 50.4».',
+            'categoryId' => $categories['hardware'],
+        ]);
+
+        $access = $open([
+            'type' => 'request',
+            'title' => 'Acceso a la carpeta compartida de Cierre contable',
+            'description' => 'Necesito permisos de lectura y escritura para preparar el cierre del trimestre.',
+            'categoryId' => $categories['access'],
+        ]);
+        $this->tickets->update($technician, $access, new Input(['assigneeId' => $users['technician'], 'priority' => 'P2']), $client);
+        $this->tickets->changeStatus($technician, $access, new Input(['status' => 'in_progress']), $client);
+        $this->tickets->comment($technician, $access, new Input(['body' => 'Pendiente de la aprobación de tu responsable.', 'internal' => true]));
+        $this->tickets->comment($technician, $access, new Input(['body' => 'Lo estoy tramitando. Te aviso en cuanto tengas acceso.']));
+
+        $laptop = $open([
+            'type' => 'incident',
+            'title' => 'El portátil tarda mucho en arrancar',
+            'description' => 'Desde la última actualización tarda más de cinco minutos en mostrar el escritorio.',
+            'categoryId' => $categories['software'],
+        ]);
+        $this->tickets->update($technician, $laptop, new Input(['assigneeId' => $users['technician']]), $client);
+        $this->tickets->changeStatus($technician, $laptop, new Input(['status' => 'resolved', 'comment' => 'Desactivados los programas de inicio innecesarios. Ahora arranca en menos de un minuto.']), $client);
+
+        $this->tickets->create($technician, new Input([
+            'type' => 'incident',
+            'title' => 'Cortes de wifi en la sala de reuniones',
+            'description' => 'La conexión se cae cada pocos minutos durante las videollamadas.',
+            'categoryId' => $categories['network'],
+        ]), $client);
+    }
+
+    private function actor(int $userId): TicketActor
+    {
+        $user = $this->userRepository->findAuthenticated($userId) ?? throw new LogicException('Usuario de demostración no encontrado.');
+
+        return $this->tickets->actor($user);
+    }
+
+    /**
+     * Borra los adjuntos que quedaran en disco: sus registros se acaban de vaciar.
+     */
+    private function purgeUploads(): void
+    {
+        foreach (glob($this->settings->uploadsPath . '/*') ?: [] as $file) {
+            if (preg_match('/^[a-f0-9]{64}$/', basename($file)) === 1) {
+                unlink($file);
+            }
+        }
     }
 }

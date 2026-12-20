@@ -9,5 +9,6 @@ Cada decisión relevante se documenta en un archivo numerado con: contexto, deci
 | [0003](0003-estrategia-de-pruebas-y-ci.md) | Estrategia de pruebas y CI desde la fase 0 | Aceptada |
 | [0004](0004-entorno-docker-mismo-origen.md) | Entorno Docker con Nginx como origen único | Aceptada |
 | [0005](0005-seguridad-de-autenticacion-y-autorizacion.md) | Implementación de la autenticación y la autorización (sesiones, CSRF, límite de intentos, permisos) | Aceptada |
+| [0006](0006-modelo-y-autorizacion-de-tickets.md) | Modelo de tickets, visibilidad, estados y adjuntos | Aceptada |
 
 Plantilla para nuevas decisiones: copia un ADR existente y conserva las secciones.

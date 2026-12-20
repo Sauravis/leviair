@@ -1,7 +1,7 @@
 # Fase 1 · Autenticación y usuarios
 
 - **Versión:** 0.2.0
-- **Estado:** desarrollo terminado y probado en local. Pendiente de la CI en la PR, revisión, merge y etiqueta `v0.2.0`.
+- **Estado:** completada. [PR #4](https://github.com/Sauravis/leviair/pull/4) integrada en `main` y etiqueta `v0.2.0`.
 - **Decisiones:** [ADR 0005](../adr/0005-seguridad-de-autenticacion-y-autorizacion.md) (y [ADR 0002](../adr/0002-autenticacion-con-sesiones-php.md)).
 
 ## Alcance

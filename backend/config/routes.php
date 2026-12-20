@@ -8,6 +8,8 @@ use Leviair\Auth\Middleware\AuthenticateMiddleware;
 use Leviair\Auth\Middleware\CsrfMiddleware;
 use Leviair\Auth\Middleware\RequirePermission;
 use Leviair\Shared\Health\HealthController;
+use Leviair\Tickets\Controller\CategoryController;
+use Leviair\Tickets\Controller\TicketController;
 use Leviair\Users\Controller\OrganizationController;
 use Leviair\Users\Controller\UserController;
 use Slim\App;
@@ -68,6 +70,29 @@ return static function (App $app): void {
                 ->add(new RequirePermission(Permission::GROUPS_MANAGE));
             $auth->delete('/support-groups/{id:[0-9]+}', [OrganizationController::class, 'deleteGroup'])
                 ->add(new RequirePermission(Permission::GROUPS_MANAGE));
+
+            // Tickets. La ruta exige el permiso general; el servicio comprueba además
+            // el acceso a cada ticket concreto (solicitante, grupo, responsable o supervisión).
+            $tickets = new RequirePermission(Permission::TICKETS_CREATE);
+            $handlers = new RequirePermission(Permission::TICKETS_HANDLE, Permission::TICKETS_VIEW_ALL);
+            $auth->get('/tickets', [TicketController::class, 'index'])->add($tickets);
+            $auth->post('/tickets', [TicketController::class, 'store'])->add($tickets);
+            $auth->get('/tickets/catalog', [TicketController::class, 'catalog'])->add($tickets);
+            $auth->get('/tickets/assignees', [TicketController::class, 'assignees'])->add($handlers);
+            $auth->get('/tickets/requesters', [TicketController::class, 'requesters'])->add($handlers);
+            $auth->get('/tickets/{id:[0-9]+}', [TicketController::class, 'show'])->add($tickets);
+            $auth->patch('/tickets/{id:[0-9]+}', [TicketController::class, 'update'])->add($tickets);
+            $auth->post('/tickets/{id:[0-9]+}/status', [TicketController::class, 'changeStatus'])->add($tickets);
+            $auth->post('/tickets/{id:[0-9]+}/comments', [TicketController::class, 'comment'])->add($tickets);
+            $auth->post('/tickets/{id:[0-9]+}/attachments', [TicketController::class, 'upload'])->add($tickets);
+            $auth->get('/tickets/{id:[0-9]+}/attachments/{attachmentId:[0-9]+}', [TicketController::class, 'download'])->add($tickets);
+
+            // Categorías de tickets (administración)
+            $categories = new RequirePermission(Permission::CATEGORIES_MANAGE);
+            $auth->get('/ticket-categories', [CategoryController::class, 'index'])->add($categories);
+            $auth->post('/ticket-categories', [CategoryController::class, 'store'])->add($categories);
+            $auth->patch('/ticket-categories/{id:[0-9]+}', [CategoryController::class, 'update'])->add($categories);
+            $auth->delete('/ticket-categories/{id:[0-9]+}', [CategoryController::class, 'delete'])->add($categories);
         })
             // Orden de ejecución: Authenticate (último añadido) → Csrf → ruta.
             ->add(CsrfMiddleware::class)

@@ -13,6 +13,7 @@ use Leviair\Shared\Database\ConnectionFactory;
 use Leviair\Shared\Mail\InMemoryMailer;
 use Leviair\Shared\Mail\Mailer;
 use Leviair\Shared\Mail\SymfonyMailer;
+use Leviair\Tickets\Service\AttachmentStorage;
 use Monolog\Formatter\JsonFormatter;
 use Monolog\Handler\StreamHandler;
 use Monolog\Level;
@@ -52,6 +53,8 @@ return [
             ? new InMemoryMailer()
             : new SymfonyMailer($settings->mail->dsn, $settings->mail->from);
     },
+
+    AttachmentStorage::class => static fn(ContainerInterface $c): AttachmentStorage => new AttachmentStorage($c->get(Settings::class)->uploadsPath),
 
     ResponseFactoryInterface::class => static fn(): ResponseFactoryInterface => new ResponseFactory(),
 

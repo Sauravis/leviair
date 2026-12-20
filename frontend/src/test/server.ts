@@ -8,7 +8,7 @@ import { Permission, type RoleCode } from '@/lib/permissions';
 export const healthyResponse: Health = {
   status: 'ok',
   service: 'LEVIAIR',
-  version: '0.2.0',
+  version: '0.3.0',
   checks: { database: 'ok' },
   time: '2026-12-20T10:00:00+00:00',
 };
@@ -17,10 +17,19 @@ export const CSRF_TOKEN = 'a'.repeat(64);
 
 /** Permisos de cada rol, como los define la migración de control de acceso. */
 const ROLE_PERMISSIONS: Record<RoleCode, string[]> = {
-  user: [],
-  technician: [],
-  supervisor: [Permission.UsersView],
-  admin: [Permission.UsersView, Permission.UsersManage, Permission.DepartmentsManage, Permission.GroupsManage],
+  user: [Permission.TicketsCreate],
+  technician: [Permission.TicketsCreate, Permission.TicketsHandle],
+  supervisor: [Permission.TicketsCreate, Permission.TicketsHandle, Permission.TicketsViewAll, Permission.UsersView],
+  admin: [
+    Permission.CategoriesManage,
+    Permission.DepartmentsManage,
+    Permission.GroupsManage,
+    Permission.TicketsCreate,
+    Permission.TicketsHandle,
+    Permission.TicketsViewAll,
+    Permission.UsersManage,
+    Permission.UsersView,
+  ],
 };
 
 const ROLE_NAMES: Record<RoleCode, string> = {

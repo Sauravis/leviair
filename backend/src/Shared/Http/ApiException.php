@@ -49,9 +49,9 @@ final class ApiException extends RuntimeException
         return new self(401, 'invalid_credentials', 'El correo o la contraseña no son correctos.');
     }
 
-    public static function forbidden(): self
+    public static function forbidden(string $message = 'No tienes permiso para realizar esta acción.'): self
     {
-        return new self(403, 'forbidden', 'No tienes permiso para realizar esta acción.');
+        return new self(403, 'forbidden', $message);
     }
 
     public static function invalidCsrfToken(): self
@@ -77,6 +77,11 @@ final class ApiException extends RuntimeException
     public static function unsupportedMediaType(): self
     {
         return new self(415, 'unsupported_media_type', 'El cuerpo de la petición debe enviarse en formato JSON.');
+    }
+
+    public static function payloadTooLarge(string $message): self
+    {
+        return new self(413, 'payload_too_large', $message);
     }
 
     public static function tooManyRequests(int $retryAfterSeconds, string $message): self

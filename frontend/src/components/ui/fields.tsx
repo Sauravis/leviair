@@ -1,4 +1,11 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes } from 'react';
+import {
+  useId,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type Ref,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from 'react';
 
 const controlClasses =
   'block w-full rounded-md border-0 bg-white px-3 py-2 text-sm text-slate-900 ring-1 ring-inset placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-blue-600 disabled:bg-slate-50 disabled:text-slate-500';
@@ -91,6 +98,33 @@ export function SelectField({ label, error, hint, optional, id, ref, children, .
       >
         {children}
       </select>
+    </FieldShell>
+  );
+}
+
+interface TextareaFieldProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  label: string;
+  error?: string | undefined;
+  hint?: string | undefined;
+  optional?: boolean;
+  ref?: Ref<HTMLTextAreaElement>;
+}
+
+export function TextareaField({ label, error, hint, optional, id, ref, rows = 4, ...props }: TextareaFieldProps) {
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
+
+  return (
+    <FieldShell id={fieldId} label={label} error={error} hint={hint} optional={optional}>
+      <textarea
+        id={fieldId}
+        ref={ref}
+        rows={rows}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy(fieldId, error, hint)}
+        className={`${controlClasses} ${error ? 'ring-red-400' : 'ring-slate-300'}`}
+        {...props}
+      />
     </FieldShell>
   );
 }

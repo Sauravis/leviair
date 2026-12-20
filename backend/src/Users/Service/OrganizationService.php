@@ -121,6 +121,9 @@ final readonly class OrganizationService
         if ($current['memberCount'] > 0) {
             throw ApiException::conflict('group_in_use', 'No se puede eliminar un grupo con miembros. Quita antes a sus técnicos.');
         }
+        if ($this->groups->hasTickets($id)) {
+            throw ApiException::conflict('group_in_use', 'No se puede eliminar un grupo con tickets. Reasígnalos antes a otro grupo.');
+        }
 
         $this->transactions->run(function () use ($actor, $client, $id, $current): void {
             $this->groups->delete($id);

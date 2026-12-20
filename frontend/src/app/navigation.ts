@@ -10,9 +10,11 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: es.nav.home },
+  { to: '/tickets', label: es.nav.tickets, anyOf: [Permission.TicketsCreate] },
   { to: '/usuarios', label: es.nav.users, anyOf: [Permission.UsersView] },
   { to: '/departamentos', label: es.nav.departments, anyOf: [Permission.DepartmentsManage] },
   { to: '/grupos', label: es.nav.groups, anyOf: [Permission.GroupsManage] },
+  { to: '/categorias', label: es.nav.categories, anyOf: [Permission.CategoriesManage] },
   { to: '/cuenta', label: es.nav.account },
 ];
 

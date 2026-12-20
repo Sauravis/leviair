@@ -85,6 +85,7 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 interface RequestOptions {
   signal?: AbortSignal | undefined;
   body?: unknown;
+  form?: FormData;
 }
 
 /**
@@ -98,7 +99,7 @@ export async function apiRequest<T>(method: Method, path: string, options: Reque
     if (csrfToken) {
       headers['X-CSRF-Token'] = csrfToken;
     }
-    if (method !== 'DELETE') {
+    if (method !== 'DELETE' && !options.form) {
       headers['Content-Type'] = 'application/json';
     }
   }
@@ -109,7 +110,7 @@ export async function apiRequest<T>(method: Method, path: string, options: Reque
       method,
       credentials: 'same-origin',
       headers,
-      body: method === 'GET' || method === 'DELETE' ? null : JSON.stringify(options.body ?? {}),
+      body: method === 'GET' || method === 'DELETE' ? null : (options.form ?? JSON.stringify(options.body ?? {})),
       signal: options.signal ?? null,
     });
   } catch (cause) {
@@ -157,6 +158,14 @@ export function apiPatch<T>(path: string, body?: unknown): Promise<T> {
 
 export function apiDelete(path: string): Promise<void> {
   return apiRequest<undefined>('DELETE', path);
+}
+
+/**
+ * Subida de archivos (multipart/form-data). El navegador fija el Content-Type con su
+ * separador; se envía el token CSRF como en el resto de peticiones que modifican datos.
+ */
+export function apiUpload<T>(path: string, form: FormData): Promise<T> {
+  return apiRequest<T>('POST', path, { form });
 }
 
 /** Construye la parte de consulta de una URL omitiendo los valores vacíos. */
