@@ -12,6 +12,7 @@ import { PriorityBadge, TicketStatusBadge } from '../components/badges';
 import { TicketActivity } from '../components/TicketActivity';
 import { TicketAttachments } from '../components/TicketAttachments';
 import { TicketDetails } from '../components/TicketDetails';
+import { TicketSlaPanel } from '../components/TicketSlaPanel';
 import { TicketStatusActions } from '../components/TicketStatusActions';
 import { useTicketAction, type Feedback } from '../components/useTicketAction';
 
@@ -63,6 +64,7 @@ export function TicketDetailPage() {
         </div>
         <aside className="space-y-6">
           <TicketStatusActions ticket={ticket} onFeedback={setFeedback} />
+          {ticket.sla && <TicketSlaPanel sla={ticket.sla} />}
           <TicketDetails ticket={ticket} onFeedback={setFeedback} />
         </aside>
       </div>

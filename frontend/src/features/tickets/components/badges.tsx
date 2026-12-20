@@ -1,7 +1,7 @@
 import { StatusBadge, type Tone } from '@/components/ui/StatusBadge';
 import { es } from '@/i18n/es';
 
-import type { Priority, TicketStatus } from '../api';
+import type { Priority, SlaState, TicketStatus } from '../api';
 
 const STATUS_TONES: Record<TicketStatus, Tone> = {
   new: 'warning',
@@ -29,6 +29,23 @@ export function PriorityBadge({ priority }: { priority: Priority }) {
     <StatusBadge tone={PRIORITY_TONES[priority.code] ?? 'neutral'}>
       <span className="sr-only">{es.tickets.priority}: </span>
       {priority.name}
+    </StatusBadge>
+  );
+}
+
+const SLA_TONES: Record<SlaState, Tone> = {
+  on_track: 'success',
+  at_risk: 'warning',
+  breached: 'danger',
+  met: 'neutral',
+  paused: 'neutral',
+};
+
+export function SlaBadge({ state }: { state: SlaState }) {
+  return (
+    <StatusBadge tone={SLA_TONES[state]}>
+      <span className="sr-only">{es.tickets.sla.label}: </span>
+      {es.tickets.sla.states[state]}
     </StatusBadge>
   );
 }

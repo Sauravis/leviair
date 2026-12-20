@@ -10,7 +10,7 @@ namespace Leviair\Shared\Config;
 final readonly class Settings
 {
     public const string APP_NAME = 'LEVIAIR';
-    public const string APP_VERSION = '0.3.0';
+    public const string APP_VERSION = '0.4.0';
 
     public function __construct(
         public AppEnvironment $environment,

@@ -27,7 +27,15 @@ export interface SupportGroup {
   id: number;
   name: string;
   description: string | null;
+  /** Asigna los tickets nuevos al miembro con menos carga. */
+  autoAssign: boolean;
   memberCount: number;
+}
+
+export interface SupportGroupInput {
+  name: string;
+  description: string | null;
+  autoAssign: boolean;
 }
 
 export interface Role {
@@ -123,8 +131,7 @@ export const departmentsApi = {
 };
 
 export const groupsApi = {
-  create: (input: { name: string; description: string | null }) => apiPost<{ data: SupportGroup }>('/support-groups', input),
-  update: (id: number, input: { name: string; description: string | null }) =>
-    apiPatch<{ data: SupportGroup }>(`/support-groups/${id}`, input),
+  create: (input: SupportGroupInput) => apiPost<{ data: SupportGroup }>('/support-groups', input),
+  update: (id: number, input: SupportGroupInput) => apiPatch<{ data: SupportGroup }>(`/support-groups/${id}`, input),
   remove: (id: number) => apiDelete(`/support-groups/${id}`),
 };

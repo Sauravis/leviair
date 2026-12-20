@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
 
 import { useAuth, useLogout } from '@/features/auth/api';
+import { NotificationBell } from '@/features/notifications/components/NotificationBell';
 import { es } from '@/i18n/es';
 
 import { visibleNavItems } from '../navigation';
@@ -59,7 +60,10 @@ export function AppLayout() {
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[16rem_1fr]">
       <aside className="hidden border-r border-slate-200 bg-white px-4 py-6 lg:flex lg:flex-col">
-        <Brand />
+        <div className="flex items-center justify-between gap-2">
+          <Brand />
+          <NotificationBell />
+        </div>
         <div className="mt-8 flex-1">{navigation}</div>
         {userBox}
       </aside>
@@ -67,20 +71,27 @@ export function AppLayout() {
       <div className="flex min-h-dvh flex-col">
         <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
           <Brand />
-          <button
-            type="button"
-            aria-expanded={menuOpen}
-            aria-controls="mobile-menu"
-            onClick={() => {
-              setMenuOpen((open) => !open);
-            }}
-            className="rounded-md p-2 text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
-          >
-            <span className="sr-only">{menuOpen ? es.nav.closeMenu : es.nav.openMenu}</span>
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2">
-              {menuOpen ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
-            </svg>
-          </button>
+          <div className="flex items-center gap-1">
+            <NotificationBell
+              onNavigate={() => {
+                setMenuOpen(false);
+              }}
+            />
+            <button
+              type="button"
+              aria-expanded={menuOpen}
+              aria-controls="mobile-menu"
+              onClick={() => {
+                setMenuOpen((open) => !open);
+              }}
+              className="rounded-md p-2 text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+            >
+              <span className="sr-only">{menuOpen ? es.nav.closeMenu : es.nav.openMenu}</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2">
+                {menuOpen ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+              </svg>
+            </button>
+          </div>
         </header>
 
         {menuOpen && (

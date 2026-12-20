@@ -9,6 +9,29 @@ export type TicketType = 'incident' | 'request';
 export const TICKET_STATUSES: readonly TicketStatus[] = ['new', 'assigned', 'in_progress', 'pending', 'resolved', 'closed', 'reopened'];
 export const TICKET_TYPES: readonly TicketType[] = ['incident', 'request'];
 
+/** Impacto y urgencia (ITIL): la prioridad se deriva de ambos con la matriz de prioridad. */
+export type Level = 'high' | 'medium' | 'low';
+export const LEVELS: readonly Level[] = ['high', 'medium', 'low'];
+
+export type SlaState = 'on_track' | 'at_risk' | 'breached' | 'met' | 'paused';
+
+export interface SlaTargets {
+  responseMinutes: number;
+  resolutionMinutes: number;
+}
+
+/** Seguimiento SLA de un ticket. Solo lo recibe el soporte. */
+export interface TicketSla {
+  state: SlaState;
+  response: { dueAt: string; state: SlaState; respondedAt: string | null } | null;
+  resolution: { dueAt: string; state: SlaState; pausedSince: string | null } | null;
+  targets: SlaTargets;
+}
+
+export type PriorityMatrix = Record<Level, Record<Level, string>>;
+
+export interface PriorityTarget extends Priority, SlaTargets {}
+
 export interface Reference {
   id: number;
   name: string;
@@ -26,6 +49,10 @@ export interface TicketSummary {
   title: string;
   status: TicketStatus;
   priority: Priority;
+  impact: Level;
+  urgency: Level;
+  /** Solo para el soporte. */
+  sla?: TicketSla | null;
   category: Reference;
   group: Reference | null;
   assignee: Reference | null;
@@ -71,8 +98,18 @@ export interface Ticket extends TicketSummary {
 
 export interface TicketCatalog {
   categories: (Reference & { description: string | null })[];
-  priorities: Priority[];
+  /** Con objetivos SLA para el soporte. */
+  priorities: (Priority & Partial<SlaTargets>)[];
   groups: Reference[];
+  /** Solo para el soporte. */
+  matrix: PriorityMatrix | null;
+}
+
+export interface TicketQueues {
+  mine: number;
+  unassigned: number;
+  atRisk: number;
+  breached: number;
 }
 
 export interface TicketCategory {
@@ -84,7 +121,8 @@ export interface TicketCategory {
   ticketCount: number;
 }
 
-export type TicketView = '' | 'assignedToMe' | 'unassigned' | 'mine';
+export type TicketView = '' | 'assignedToMe' | 'unassigned' | 'atRisk' | 'breached' | 'mine';
+export type TicketSort = '' | 'due';
 
 export interface TicketFilters {
   view: TicketView;
@@ -92,6 +130,7 @@ export interface TicketFilters {
   status: TicketStatus | 'open' | '';
   priority: string;
   type: TicketType | '';
+  sort: TicketSort;
   page: number;
 }
 
@@ -101,7 +140,8 @@ export interface TicketInput {
   description: string;
   categoryId: number;
   requesterId?: number;
-  priority?: string;
+  impact?: Level;
+  urgency?: Level;
   groupId?: number;
   assigneeId?: number;
 }
@@ -111,7 +151,8 @@ export type TicketChanges = Partial<{
   description: string;
   type: TicketType;
   categoryId: number;
-  priority: string;
+  impact: Level;
+  urgency: Level;
   groupId: number | null;
   assigneeId: number | null;
 }>;
@@ -128,35 +169,66 @@ export const ticketsKeys = {
   list: (filters: TicketFilters) => ['tickets', 'list', filters] as const,
   detail: (id: number) => ['tickets', 'detail', id] as const,
   catalog: ['tickets', 'catalog'] as const,
+  queues: ['tickets', 'queues'] as const,
   assignees: (groupId: number | null) => ['tickets', 'assignees', groupId] as const,
   requesters: (search: string) => ['tickets', 'requesters', search] as const,
   categories: ['ticket-categories'] as const,
 };
 
-const VIEW_PARAMS: Record<TicketView, Record<string, string>> = {
-  '': {},
-  assignedToMe: { assignee: 'me' },
-  unassigned: { assignee: 'none' },
-  mine: { requester: 'me' },
-};
+/**
+ * Parámetros de cada bandeja. Coinciden con los contadores de GET /tickets/queues:
+ * «Sin asignar» se limita a los grupos propios salvo para quien ve todos los tickets.
+ */
+function viewParams(view: TicketView, seesAll: boolean): Record<string, string> {
+  switch (view) {
+    case 'assignedToMe':
+      return { assignee: 'me' };
+    case 'unassigned':
+      return seesAll ? { assignee: 'none' } : { assignee: 'none', groups: 'mine' };
+    case 'atRisk':
+      return { sla: 'at_risk' };
+    case 'breached':
+      return { sla: 'breached' };
+    case 'mine':
+      return { requester: 'me' };
+    default:
+      return {};
+  }
+}
 
-export function useTickets(filters: TicketFilters) {
+export function useTickets(filters: TicketFilters, seesAll: boolean) {
   return useQuery({
-    queryKey: ticketsKeys.list(filters),
+    queryKey: [...ticketsKeys.list(filters), seesAll],
     queryFn: ({ signal }) =>
       apiGet<{ data: TicketSummary[]; meta: PageMeta }>(
         `/tickets${queryString({
-          ...VIEW_PARAMS[filters.view],
+          ...viewParams(filters.view, seesAll),
           search: filters.search.trim(),
           status: filters.status,
           priority: filters.priority,
           type: filters.type,
+          sort: filters.sort,
           page: filters.page,
         })}`,
         { signal },
       ),
     placeholderData: keepPreviousData,
   });
+}
+
+/** Contadores de las bandejas del soporte; se refrescan cada minuto. */
+export function useTicketQueues(enabled: boolean) {
+  return useQuery({
+    queryKey: ticketsKeys.queues,
+    queryFn: ({ signal }) => apiGet<{ data: TicketQueues }>('/tickets/queues', { signal }).then((response) => response.data),
+    enabled,
+    refetchInterval: 60_000,
+  });
+}
+
+/** Prioridad que corresponde a un impacto y una urgencia según la matriz. */
+export function priorityFor(matrix: PriorityMatrix | null | undefined, impact: Level, urgency: Level): string | undefined {
+  return matrix?.[impact][urgency];
 }
 
 export function useTicket(id: number) {

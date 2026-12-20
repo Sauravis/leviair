@@ -14,21 +14,35 @@ import { es } from '@/i18n/es';
 import { applyServerErrors } from '@/lib/forms';
 import { Permission } from '@/lib/permissions';
 
-import { TICKET_TYPES, ticketsApi, ticketsKeys, useAssignees, useRequesters, useTicketCatalog, type Reference, type TicketCatalog, type TicketInput } from '../api';
+import {
+  LEVELS,
+  priorityFor,
+  TICKET_TYPES,
+  ticketsApi,
+  ticketsKeys,
+  useAssignees,
+  useRequesters,
+  useTicketCatalog,
+  type Reference,
+  type TicketCatalog,
+  type TicketInput,
+} from '../api';
+import { PriorityBadge } from '../components/badges';
 
 const schema = z.object({
   type: z.enum(['incident', 'request'], { error: es.validation.required }),
   categoryId: z.string().min(1, es.validation.required),
   title: z.string().trim().min(1, es.validation.required).max(200, es.validation.maxLength(200)),
   description: z.string().trim().min(1, es.validation.required).max(10000, es.validation.maxLength(10000)),
-  priority: z.string(),
+  impact: z.enum(['high', 'medium', 'low']),
+  urgency: z.enum(['high', 'medium', 'low']),
   groupId: z.string(),
   assigneeId: z.string(),
 });
 
 type FormValues = z.infer<typeof schema>;
 
-const FIELDS = ['type', 'categoryId', 'title', 'description', 'priority', 'groupId', 'assigneeId'] as const;
+const FIELDS = ['type', 'categoryId', 'title', 'description', 'impact', 'urgency', 'groupId', 'assigneeId'] as const;
 
 export function TicketCreatePage() {
   const catalog = useTicketCatalog();
@@ -61,11 +75,15 @@ function TicketForm({ catalog }: { catalog: TicketCatalog }) {
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { type: 'incident', categoryId: '', title: '', description: '', priority: '', groupId: '', assigneeId: '' },
+    defaultValues: { type: 'incident', categoryId: '', title: '', description: '', impact: 'medium', urgency: 'medium', groupId: '', assigneeId: '' },
   });
 
   const type = useWatch({ control, name: 'type' });
   const groupId = useWatch({ control, name: 'groupId' });
+  const impact = useWatch({ control, name: 'impact' });
+  const urgency = useWatch({ control, name: 'urgency' });
+  const computedCode = priorityFor(catalog.matrix, impact, urgency);
+  const computed = catalog.priorities.find((priority) => priority.code === computedCode);
 
   const submit = handleSubmit(async (values) => {
     setError(null);
@@ -76,7 +94,7 @@ function TicketForm({ catalog }: { catalog: TicketCatalog }) {
       description: values.description,
       categoryId: Number(values.categoryId),
       ...(requester && { requesterId: requester.id }),
-      ...(values.priority && { priority: values.priority }),
+      ...(isStaff && { impact: values.impact, urgency: values.urgency }),
       ...(values.groupId && { groupId: Number(values.groupId) }),
       ...(values.assigneeId && { assigneeId: Number(values.assigneeId) }),
     };
@@ -149,14 +167,29 @@ function TicketForm({ catalog }: { catalog: TicketCatalog }) {
           <div className="space-y-5">
             <RequesterPicker selected={requester} onSelect={setRequester} selfName={user?.name ?? ''} error={requesterError} />
             <div className="grid gap-5 sm:grid-cols-3">
-              <SelectField label={es.tickets.priority} optional error={errors.priority?.message} {...register('priority')}>
-                <option value="">{es.tickets.priorities.P3}</option>
-                {catalog.priorities.map((priority) => (
-                  <option key={priority.code} value={priority.code}>
-                    {priority.name}
+              <SelectField label={es.tickets.impact} hint={es.tickets.impactHint} error={errors.impact?.message} {...register('impact')}>
+                {LEVELS.map((level) => (
+                  <option key={level} value={level}>
+                    {es.tickets.levels[level]}
                   </option>
                 ))}
               </SelectField>
+              <SelectField label={es.tickets.urgency} hint={es.tickets.urgencyHint} error={errors.urgency?.message} {...register('urgency')}>
+                {LEVELS.map((level) => (
+                  <option key={level} value={level}>
+                    {es.tickets.urgencyLevels[level]}
+                  </option>
+                ))}
+              </SelectField>
+              <div>
+                <p className="text-sm font-medium text-slate-800">{es.tickets.computedPriority}</p>
+                <p className="mt-2" aria-live="polite">
+                  {computed ? <PriorityBadge priority={computed} /> : '—'}
+                </p>
+                <p className="mt-1.5 text-sm text-slate-500">{es.tickets.computedPriorityHint}</p>
+              </div>
+            </div>
+            <div className="grid gap-5 sm:grid-cols-2">
               <SelectField
                 label={es.tickets.group}
                 optional

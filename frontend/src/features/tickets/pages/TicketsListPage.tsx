@@ -9,13 +9,16 @@ import { es } from '@/i18n/es';
 import { formatDateTime } from '@/lib/forms';
 import { Permission } from '@/lib/permissions';
 
-import { TICKET_STATUSES, TICKET_TYPES, useTickets, type TicketFilters, type TicketView } from '../api';
-import { PriorityBadge, TicketStatusBadge } from '../components/badges';
+import { TICKET_STATUSES, TICKET_TYPES, useTicketQueues, useTickets, type TicketFilters, type TicketQueues, type TicketView } from '../api';
+import { PriorityBadge, SlaBadge, TicketStatusBadge } from '../components/badges';
 
-const VIEWS: { value: TicketView; label: string }[] = [
+/** Bandejas del soporte; las que tienen contador muestran el número de tickets abiertos. */
+const VIEWS: { value: TicketView; label: string; count?: keyof TicketQueues; alert?: boolean }[] = [
   { value: '', label: es.tickets.views.all },
-  { value: 'assignedToMe', label: es.tickets.views.assignedToMe },
-  { value: 'unassigned', label: es.tickets.views.unassigned },
+  { value: 'assignedToMe', label: es.tickets.views.assignedToMe, count: 'mine' },
+  { value: 'unassigned', label: es.tickets.views.unassigned, count: 'unassigned' },
+  { value: 'atRisk', label: es.tickets.views.atRisk, count: 'atRisk', alert: true },
+  { value: 'breached', label: es.tickets.views.breached, count: 'breached', alert: true },
   { value: 'mine', label: es.tickets.views.mine },
 ];
 
@@ -35,6 +38,7 @@ function readFilters(params: URLSearchParams, isStaff: boolean): TicketFilters {
     status: status === null ? (isStaff ? 'open' : '') : ([...TICKET_STATUSES, 'open'].includes(status) ? (status as TicketFilters['status']) : ''),
     priority: PRIORITY_CODES.includes(params.get('prioridad') ?? '') ? (params.get('prioridad') ?? '') : '',
     type: (TICKET_TYPES as readonly string[]).includes(type) ? (type as TicketFilters['type']) : '',
+    sort: isStaff && params.get('orden') === 'due' ? 'due' : '',
     page: Number.isInteger(page) && page > 0 ? page : 1,
   };
 }
@@ -45,6 +49,7 @@ const PARAM_NAMES: Record<keyof TicketFilters, string> = {
   status: 'estado',
   priority: 'prioridad',
   type: 'tipo',
+  sort: 'orden',
   page: 'pagina',
 };
 
@@ -54,7 +59,8 @@ export function TicketsListPage() {
   const [params, setParams] = useSearchParams();
   const filters = readFilters(params, isStaff);
   const deferredFilters = useDeferredValue(filters);
-  const { data, isPending, isError, refetch } = useTickets(deferredFilters);
+  const { data, isPending, isError, refetch } = useTickets(deferredFilters, can(Permission.TicketsViewAll));
+  const queues = useTicketQueues(isStaff);
 
   const update = (changes: Partial<TicketFilters>) => {
     setParams(
@@ -92,6 +98,8 @@ export function TicketsListPage() {
         <nav aria-label={es.tickets.viewsLabel} className="-mx-1 flex gap-1 overflow-x-auto pb-1">
           {VIEWS.map((item) => {
             const active = filters.view === item.value;
+            const count = item.count && queues.data ? queues.data[item.count] : null;
+            const highlight = item.alert === true && count !== null && count > 0;
             return (
               <button
                 key={item.value || 'all'}
@@ -100,18 +108,31 @@ export function TicketsListPage() {
                 onClick={() => {
                   update({ view: item.value });
                 }}
-                className={`rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600 ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-blue-600 ${
                   active ? 'bg-blue-700 text-white' : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
                 {item.label}
+                {count !== null && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className={`rounded-full px-1.5 text-xs tabular-nums ${
+                        active ? 'bg-white/20 text-white' : highlight ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                    <span className="sr-only">: {es.tickets.queueCount(count)}</span>
+                  </>
+                )}
               </button>
             );
           })}
         </nav>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className={`grid gap-4 sm:grid-cols-2 ${isStaff ? 'lg:grid-cols-3 xl:grid-cols-5' : 'lg:grid-cols-4'}`}>
         <TextField
           label={es.common.search}
           type="search"
@@ -164,6 +185,18 @@ export function TicketsListPage() {
             </option>
           ))}
         </SelectField>
+        {isStaff && (
+          <SelectField
+            label={es.tickets.sort}
+            value={filters.sort}
+            onChange={(event) => {
+              update({ sort: event.target.value as TicketFilters['sort'] });
+            }}
+          >
+            <option value="">{es.tickets.sorts.updated}</option>
+            <option value="due">{es.tickets.sorts.due}</option>
+          </SelectField>
+        )}
       </div>
 
       {isPending && <Spinner label={es.common.loading} />}
@@ -204,7 +237,15 @@ export function TicketsListPage() {
                       </p>
                     </td>
                     <td className="px-4 py-3">
-                      <TicketStatusBadge status={ticket.status} />
+                      <div className="flex flex-wrap gap-1.5">
+                        <TicketStatusBadge status={ticket.status} />
+                        {ticket.sla && ticket.sla.state !== 'on_track' && ticket.sla.state !== 'met' && <SlaBadge state={ticket.sla.state} />}
+                      </div>
+                      {ticket.sla?.resolution && ticket.sla.state !== 'met' && (
+                        <p className="mt-1 text-xs whitespace-nowrap text-slate-500">
+                          {es.tickets.sla.dueAt} {formatDateTime(ticket.sla.resolution.dueAt)}
+                        </p>
+                      )}
                     </td>
                     <td className="hidden px-4 py-3 sm:table-cell">
                       <PriorityBadge priority={ticket.priority} />
