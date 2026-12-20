@@ -1,7 +1,7 @@
 # Fase 0 · Base
 
 - **Versión:** 0.1.0
-- **Estado:** completada en local. Pendiente de PR, ejecución de la CI en GitHub y etiqueta `v0.1.0`.
+- **Estado:** completada. CI de GitHub Actions en verde en la [PR #1](https://github.com/Sauravis/leviair/pull/1). Pendiente de revisión, merge y etiqueta `v0.1.0`.
 
 ## Alcance
 
@@ -60,4 +60,3 @@ Comprobaciones manuales y de integración realizadas:
 - No hay configuración de producción (`docker-compose.prod.yml`, HTTPS, build estático servido por Nginx); llegará en la fase 7.
 - El primer arranque tarda unos minutos porque se instalan las dependencias de Composer y npm.
 - En Windows, Vite usa polling para detectar cambios, con algo más de consumo de CPU.
-- El job `docker` de la CI no se ha ejecutado todavía en GitHub; se validará con la primera PR.
