@@ -1,13 +1,14 @@
 # syntax=docker/dockerfile:1
 
 # ---------------------------------------------------------------
-# Imagen base: PHP 8.4 FPM con las extensiones que usa LEVIAIR.
+# Imagen base: PHP 8.4 FPM con las extensiones que usa LEVIAIR
+# (pcntl: parada limpia del worker con SIGTERM).
 # ---------------------------------------------------------------
 FROM php:8.4-fpm-alpine AS base
 
 RUN apk add --no-cache icu-libs \
     && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev linux-headers \
-    && docker-php-ext-install -j"$(nproc)" pdo_mysql intl opcache \
+    && docker-php-ext-install -j"$(nproc)" pdo_mysql intl opcache pcntl \
     && apk del .build-deps
 
 COPY docker/php/php.ini /usr/local/etc/php/conf.d/zz-leviair.ini

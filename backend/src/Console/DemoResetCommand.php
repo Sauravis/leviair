@@ -95,8 +95,8 @@ final class DemoResetCommand extends Command
 
         $demoUsers = [
             ['Ana Administradora', 'admin@leviair.local', 'admin', $systems, []],
-            ['Sergio Supervisor', 'supervisor@leviair.local', 'supervisor', $systems, [$n1, $n2]],
-            ['Teresa Técnica', 'tecnico@leviair.local', 'technician', $systems, [$n1]],
+            ['Sergio Supervisor', 'supervisor@leviair.local', 'supervisor', $systems, [$n1, $n2, $network]],
+            ['Teresa Técnica', 'tecnico@leviair.local', 'technician', $systems, [$n1, $network]],
             ['Ulises Usuario', 'usuario@leviair.local', 'user', $finance, []],
         ];
 
@@ -138,7 +138,7 @@ final class DemoResetCommand extends Command
         $technician = $this->actor($users['technician']);
         $open = fn(array $data): int => (int) $this->tickets->create($requester, new Input($data), $client)['id'];
 
-        $open([
+        $printer = $open([
             'type' => 'incident',
             'title' => 'La impresora de la segunda planta no imprime',
             'description' => 'Los trabajos se quedan en cola y la impresora muestra el aviso «Error 50.4».',
@@ -165,12 +165,33 @@ final class DemoResetCommand extends Command
         $this->tickets->update($technician, $laptop, new Input(['assigneeId' => $users['technician']]), $client);
         $this->tickets->changeStatus($technician, $laptop, new Input(['status' => 'resolved', 'comment' => 'Desactivados los programas de inicio innecesarios. Ahora arranca en menos de un minuto.']), $client);
 
+        // Redes reparte automáticamente: va al miembro con menos tickets abiertos (Sergio).
         $this->tickets->create($technician, new Input([
             'type' => 'incident',
             'title' => 'Cortes de wifi en la sala de reuniones',
             'description' => 'La conexión se cae cada pocos minutos durante las videollamadas.',
             'categoryId' => $categories['network'],
         ]), $client);
+
+        // Antigüedad para ver el SLA en marcha: la impresora (P3, 4 h para responder) lleva
+        // 3 h 30 min sin respuesta (en riesgo) y el acceso (P2, 8 h para resolver) lleva 9 h
+        // abierto (incumplido). El worker enviará los avisos correspondientes.
+        $this->backdate($printer, 210);
+        $this->backdate($access, 540);
+    }
+
+    /**
+     * Retrasa todas las fechas de un ticket y de su actividad, como si se hubiera abierto antes.
+     */
+    private function backdate(int $ticketId, int $minutes): void
+    {
+        $columns = ['created_at', 'updated_at', 'first_response_at', 'response_due_at', 'resolution_due_at', 'sla_paused_at', 'resolved_at'];
+        $set = implode(', ', array_map(static fn(string $column): string => "{$column} = {$column} - INTERVAL ? MINUTE", $columns));
+        $this->pdo->prepare("UPDATE tickets SET {$set} WHERE id = ?")->execute([...array_fill(0, count($columns), $minutes), $ticketId]);
+
+        foreach (['ticket_history', 'ticket_comments'] as $table) {
+            $this->pdo->prepare("UPDATE {$table} SET created_at = created_at - INTERVAL ? MINUTE WHERE ticket_id = ?")->execute([$minutes, $ticketId]);
+        }
     }
 
     private function actor(int $userId): TicketActor

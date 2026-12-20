@@ -41,6 +41,33 @@ services:
       start_period: 120s
     restart: unless-stopped
 
+  # Worker: procesa la cola (correo) y las tareas periódicas (SLA, cierre
+  # automático y limpieza). Misma imagen y configuración que la API.
+  worker:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+      target: dev
+    env_file: .env
+    command: ["php", "bin/console", "app:worker"]
+    volumes:
+      - ./backend:/var/www/backend
+      - composer_cache:/tmp/composer-cache
+    depends_on:
+      php:
+        condition: service_healthy
+    # La imagen de php-fpm para con SIGQUIT; el worker termina la vuelta en curso con SIGTERM.
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    healthcheck:
+      # El worker toca el archivo en cada vuelta; si lleva más de 2 minutos sin hacerlo, está atascado.
+      test: ["CMD-SHELL", "test $$(( $$(date +%s) - $$(stat -c %Y /tmp/leviair-worker.heartbeat) )) -lt 120"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
   node:
     image: node:22-alpine
     working_dir: /app
