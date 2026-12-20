@@ -1,0 +1,130 @@
+openapi: 3.1.0
+info:
+  title: LEVIAIR API
+  version: 0.1.0
+  description: |
+    API REST de LEVIAIR (plataforma ITSM).
+
+    - Todas las rutas cuelgan de `/api/v1` y se sirven en el mismo origen que la SPA.
+    - Respuestas correctas: `{ "data": ..., "meta"?: ... }`.
+    - Errores: `{ "error": { "code", "message", "details"? } }`. `details` solo aparece con `APP_DEBUG=true` (prohibido en producción).
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Desarrollo (Docker)
+
+tags:
+  - name: Sistema
+    description: Estado del servicio
+
+paths:
+  /health:
+    get:
+      tags: [Sistema]
+      summary: Estado de la API y de sus dependencias
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: La API y la base de datos funcionan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                data:
+                  status: ok
+                  service: LEVIAIR
+                  version: 0.1.0
+                  checks: { database: ok }
+                  time: '2026-12-20T10:00:00+00:00'
+        '503':
+          description: La API responde, pero alguna dependencia no está disponible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                data:
+                  status: degraded
+                  service: LEVIAIR
+                  version: 0.1.0
+                  checks: { database: error }
+                  time: '2026-12-20T10:00:00+00:00'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [status, service, version, checks, time]
+          properties:
+            status:
+              type: string
+              enum: [ok, degraded]
+            service:
+              type: string
+            version:
+              type: string
+            checks:
+              type: object
+              required: [database]
+              properties:
+                database:
+                  type: string
+                  enum: [ok, error]
+            time:
+              type: string
+              format: date-time
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Código estable y legible por máquina.
+              examples: [not_found, method_not_allowed, internal_error]
+            message:
+              type: string
+              description: Mensaje en español para el usuario.
+            details:
+              type: object
+              description: Solo con APP_DEBUG=true.
+
+  responses:
+    NotFound:
+      description: Recurso no encontrado.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: { code: not_found, message: Recurso no encontrado. }
+    MethodNotAllowed:
+      description: Método HTTP no permitido. La cabecera `Allow` indica los métodos válidos.
+      headers:
+        Allow:
+          schema: { type: string }
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: { code: method_not_allowed, message: Método no permitido. }
+    InternalError:
+      description: Error interno.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: { code: internal_error, message: Error interno del servidor. }
