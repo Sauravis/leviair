@@ -2,7 +2,7 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El proyecto sigue [SemVer](https://semver.org/lang/es/).
 
-## [0.2.0] - Sin publicar · Fase 1 (Autenticación y usuarios)
+## [0.2.0] - 2026-12-20 · Fase 1 (Autenticación y usuarios)
 
 ### Añadido
 - Inicio y cierre de sesión con sesión de servidor: cookie `HttpOnly` y `SameSite=Lax` emitida por la aplicación, identificador regenerado y caducidad por inactividad (30 min) y absoluta (10 h).
