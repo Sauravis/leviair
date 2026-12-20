@@ -55,12 +55,15 @@ Todos los puertos se publican solo en `127.0.0.1`.
 
 ### Usuarios y datos de demostración
 
-`app:demo-reset --force` **borra** usuarios, departamentos, grupos, tickets (con sus archivos adjuntos), categorías, notificaciones, la cola de trabajos, intentos de inicio de sesión, tokens de recuperación y auditoría, y carga datos de ejemplo:
+`app:demo-reset --force` **borra** usuarios, departamentos, grupos, tickets (con sus archivos adjuntos), categorías, activos, ubicaciones, notificaciones, la cola de trabajos, intentos de inicio de sesión, tokens de recuperación y auditoría, y carga datos de ejemplo:
 
 - las cuatro cuentas;
 - categorías con su grupo por defecto;
 - el grupo «Redes y Comunicaciones» con reparto automático;
-- 4 tickets en distintos estados, uno con el SLA en riesgo y otro incumplido. Se niega a ejecutarse con `APP_ENV=production`.
+- 4 tickets en distintos estados, uno con el SLA en riesgo y otro incumplido;
+- un inventario de 8 activos en 4 ubicaciones: el portátil `POR-0001` y el monitor `MON-0001` de Ulises (usuario), el portátil `POR-0002` que pasó de Sergio a Teresa, la impresora `IMP-0001` en reparación y vinculada al ticket de la impresora, equipos disponibles en el almacén y un portátil retirado (`POR-0003`). El ticket del portátil se abrió indicando `POR-0001`.
+
+Se niega a ejecutarse con `APP_ENV=production`.
 
 | Correo | Rol | Contraseña |
 |---|---|---|

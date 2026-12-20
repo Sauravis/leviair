@@ -32,7 +32,7 @@ describe('Página de inicio', () => {
   it('muestra la API y la base de datos operativas', async () => {
     renderApp('/');
 
-    expect(await screen.findByText('0.4.0')).toBeInTheDocument();
+    expect(await screen.findByText('0.5.0')).toBeInTheDocument();
     expect(statusRow('API').getByText('Operativa')).toBeInTheDocument();
     expect(statusRow('Base de datos').getByText('Operativa')).toBeInTheDocument();
   });

@@ -8,7 +8,7 @@ import { Permission, type RoleCode } from '@/lib/permissions';
 export const healthyResponse: Health = {
   status: 'ok',
   service: 'LEVIAIR',
-  version: '0.4.0',
+  version: '0.5.0',
   checks: { database: 'ok' },
   time: '2026-12-20T10:00:00+00:00',
 };
@@ -80,6 +80,7 @@ export const handlers = [
   http.get('/api/v1/auth/me', () => unauthenticated()),
   http.get('/api/v1/notifications/unread-count', () => HttpResponse.json({ data: { unread: 0 } })),
   http.get('/api/v1/assets/mine', () => HttpResponse.json({ data: [] })),
+  http.get('/api/v1/assets', () => HttpResponse.json({ data: [], meta: { page: 1, perPage: 20, total: 0, totalPages: 1 } })),
   http.get('/api/v1/tickets/queues', () => HttpResponse.json({ data: { mine: 0, unassigned: 0, atRisk: 0, breached: 0 } })),
 ];
 
