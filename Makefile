@@ -1,5 +1,5 @@
 # Atajos de desarrollo. Equivalentes sin make en docs/desarrollo.md.
-.PHONY: help up down restart logs ps sh-php sh-node install migrate migrate-test test test-backend test-frontend qa qa-backend qa-frontend fix demo e2e
+.PHONY: help up down restart logs ps sh-php sh-node install migrate migrate-test test test-backend test-frontend qa qa-backend qa-frontend fix demo e2e worker-logs worker-once
 
 DC = docker compose
 
@@ -19,6 +19,12 @@ logs: ## Muestra los logs en tiempo real
 
 ps: ## Estado de los servicios
 	$(DC) ps
+
+worker-logs: ## Logs del worker (cola y tareas periódicas)
+	$(DC) logs -f worker
+
+worker-once: ## Ejecuta ahora todas las tareas periódicas y vacía la cola
+	$(DC) exec -T worker php bin/console app:worker --once
 
 sh-php: ## Shell en el contenedor PHP
 	$(DC) exec php sh

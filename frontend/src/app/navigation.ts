@@ -15,6 +15,8 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/departamentos', label: es.nav.departments, anyOf: [Permission.DepartmentsManage] },
   { to: '/grupos', label: es.nav.groups, anyOf: [Permission.GroupsManage] },
   { to: '/categorias', label: es.nav.categories, anyOf: [Permission.CategoriesManage] },
+  { to: '/sla', label: es.nav.sla, anyOf: [Permission.SlaManage, Permission.TicketsViewAll, Permission.TicketsHandle] },
+  { to: '/notificaciones', label: es.nav.notifications },
   { to: '/cuenta', label: es.nav.account },
 ];
 

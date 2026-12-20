@@ -2,7 +2,61 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El proyecto sigue [SemVer](https://semver.org/lang/es/).
 
-## [0.3.0] - Sin publicar · Fase 2 (Tickets y portal)
+## [0.4.0] - Sin publicar · Fase 3 (SLA y automatizaciones)
+
+### Añadido
+- **Matriz de prioridad** (ITIL): la prioridad se calcula a partir del impacto y la urgencia (alto/medio/bajo). Los tickets guardan `impact` y `urgency`; el soporte los valora y el portal usa medio × medio (P3).
+- **SLA** por prioridad, con objetivos de primera respuesta y de resolución en tiempo natural (24×7):
+
+  | Prioridad | Respuesta | Resolución |
+  |---|---|---|
+  | P1 Crítica | 15 min | 4 h |
+  | P2 Alta | 1 h | 8 h |
+  | P3 Media | 4 h | 24 h |
+  | P4 Baja | 8 h | 72 h |
+
+  - vencimientos calculados al abrir el ticket;
+  - la primera respuesta es un comentario público del soporte o su paso a en curso, pendiente o resuelto;
+  - el estado pendiente pausa el plazo de resolución y lo aplaza al reanudarse;
+  - reabrir reinicia el plazo de resolución;
+  - un cambio de prioridad desplaza los vencimientos abiertos;
+  - estados en plazo, en riesgo (queda ≤ 25 % del objetivo), incumplido, cumplido y en pausa;
+  - el SLA solo lo ve el soporte (ficha, listado y filtros).
+- Página **Políticas SLA** (`/sla`): matriz de prioridad y objetivos. La administración los cambia con el nuevo permiso `sla.manage`; el resto del soporte los consulta.
+- **Bandejas de trabajo** con contadores (`GET /tickets/queues`): asignados a mí, sin asignar en mis grupos, SLA en riesgo y SLA incumplido. Nuevos filtros `groups=mine` y `sla=at_risk|breached` y orden `sort=due`.
+- **Asignación automática** por grupo (`autoAssign`): el ticket nuevo, o el que llega al grupo sin responsable, se asigna al miembro activo con menos tickets abiertos. La elección bloquea la fila del grupo (`FOR UPDATE`) para que dos altas simultáneas vean la misma carga.
+- **Notificaciones** internas (campana con contador y página `/notificaciones`) y por correo para: asignación, ticket sin asignar en el grupo, respuesta del soporte, respuesta del solicitante, pendiente, resuelto, reabierto, cierre automático, SLA en riesgo e SLA incumplido (este último también a la supervisión). Nadie recibe avisos de sus propias acciones, las notas internas nunca avisan al solicitante y los usuarios inactivos no reciben nada.
+- **Cola de trabajos en MySQL** (tabla `jobs`, sin Redis): reserva con `FOR UPDATE SKIP LOCKED`, reintentos con espera creciente (1, 5, 15 y 60 min), estado `failed` tras 5 intentos y recuperación de trabajos abandonados. Los correos se encolan dentro de la misma transacción que el cambio que los provoca.
+- **Worker** `php bin/console app:worker` y servicio `worker` en Docker Compose:
+  - procesa la cola y ejecuta las tareas periódicas;
+  - parada limpia con `SIGTERM` (extensión `pcntl`);
+  - comprobación de salud por latido;
+  - `--once` ejecuta todo una vez (`make worker-once`).
+- Tareas periódicas:
+  - **monitor SLA** (cada minuto): avisa una sola vez del riesgo y del incumplimiento, y audita `ticket.sla_breached`;
+  - **cierre automático** de los tickets resueltos hace más de 7 días (`ticket.auto_closed`);
+  - **limpieza** de intentos de acceso de más de 30 días, tokens de restablecimiento caducados hace más de 24 h y trabajos fallidos de más de 30 días.
+- **Reactivación automática**: cuando el solicitante responde a un ticket pendiente, el ticket vuelve a en curso, se reanuda el SLA y se avisa al responsable.
+- Datos de demostración: grupo «Redes y Comunicaciones» con reparto automático, un ticket con el SLA en riesgo y otro incumplido.
+- Pruebas:
+  - 236 de backend (54 nuevas): reglas SLA, matriz, cola, concurrencia con dos conexiones, worker, limpieza, automatizaciones y notificaciones;
+  - 74 de frontend (10 nuevas);
+  - 11 escenarios de Playwright (3 nuevos).
+- Documentación:
+  - ADR 0007;
+  - fase 3;
+  - OpenAPI 0.4.0;
+  - README orientado a portfolio, con capturas.
+
+### Cambiado
+- La prioridad ya no se envía: se deriva del impacto y la urgencia. Enviar `priority` al crear o editar devuelve `422`.
+- El correo de restablecimiento de contraseña se envía a través de la cola. La petición ya no espera al servidor SMTP, lo que reduce la diferencia de tiempo entre correos existentes e inexistentes.
+- `app:demo-reset` vacía también las notificaciones y la cola.
+
+### Corregido
+- Un solicitante ya no puede deducir el estado SLA de sus tickets filtrando u ordenando por SLA: esos parámetros se ignoran para quien no atiende tickets.
+
+## [0.3.0] - 2026-12-20 · Fase 2 (Tickets y portal)
 
 ### Añadido
 - Tickets de dos tipos, incidencias (`INC-000042`) y solicitudes (`SOL-000042`), con título, descripción, categoría, prioridad, grupo, responsable y solicitante. El código se calcula a partir del tipo y el id.

@@ -52,7 +52,7 @@ final class TicketListTest extends TicketApiTestCase
         $mine = $this->ticketOpenedBy($this->user);
         $unassigned = $this->ticketOpenedBy($this->user, ['type' => 'request']);
         $this->as($this->technician);
-        $this->patchTicket($mine, ['assigneeId' => $this->technician, 'priority' => 'P1']);
+        $this->patchTicket($mine, ['assigneeId' => $this->technician, 'impact' => 'high', 'urgency' => 'high']);
         $resolved = $this->ticketOpenedBy($this->user);
         $this->as($this->technician);
         $this->patchTicket($resolved, ['assigneeId' => $this->technician]);

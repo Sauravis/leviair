@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Leviair\Auth\Service\PasswordHasher;
+use Leviair\Queue\JobQueue;
 use Leviair\Shared\Clock\Clock;
 use Leviair\Shared\Clock\SystemClock;
 use Leviair\Shared\Config\AppEnvironment;
@@ -12,8 +13,13 @@ use Leviair\Shared\Config\Settings;
 use Leviair\Shared\Database\ConnectionFactory;
 use Leviair\Shared\Mail\InMemoryMailer;
 use Leviair\Shared\Mail\Mailer;
+use Leviair\Shared\Mail\SendMailHandler;
 use Leviair\Shared\Mail\SymfonyMailer;
+use Leviair\Sla\Service\SlaMonitor;
 use Leviair\Tickets\Service\AttachmentStorage;
+use Leviair\Tickets\Service\AutoCloseResolvedTickets;
+use Leviair\Worker\Housekeeping;
+use Leviair\Worker\Worker;
 use Monolog\Formatter\JsonFormatter;
 use Monolog\Handler\StreamHandler;
 use Monolog\Level;
@@ -55,6 +61,15 @@ return [
     },
 
     AttachmentStorage::class => static fn(ContainerInterface $c): AttachmentStorage => new AttachmentStorage($c->get(Settings::class)->uploadsPath),
+
+    // Trabajos que sabe procesar el worker y tareas periódicas que ejecuta.
+    Worker::class => static fn(ContainerInterface $c): Worker => new Worker(
+        $c->get(JobQueue::class),
+        [$c->get(SendMailHandler::class)],
+        [$c->get(SlaMonitor::class), $c->get(AutoCloseResolvedTickets::class), $c->get(Housekeeping::class)],
+        $c->get(Clock::class),
+        $c->get(LoggerInterface::class),
+    ),
 
     ResponseFactoryInterface::class => static fn(): ResponseFactoryInterface => new ResponseFactory(),
 

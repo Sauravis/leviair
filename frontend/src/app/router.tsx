@@ -6,6 +6,8 @@ import { AccountPage } from '@/features/auth/pages/AccountPage';
 import { ForgotPasswordPage } from '@/features/auth/pages/ForgotPasswordPage';
 import { LoginPage } from '@/features/auth/pages/LoginPage';
 import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
+import { NotificationsPage } from '@/features/notifications/pages/NotificationsPage';
+import { SlaPoliciesPage } from '@/features/sla/pages/SlaPoliciesPage';
 import { HomePage } from '@/features/system/pages/HomePage';
 import { CategoriesPage } from '@/features/tickets/pages/CategoriesPage';
 import { TicketCreatePage } from '@/features/tickets/pages/TicketCreatePage';
@@ -41,6 +43,7 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, element: <HomePage /> },
               { path: 'cuenta', element: <AccountPage /> },
+              { path: 'notificaciones', element: <NotificationsPage /> },
               {
                 path: 'tickets',
                 element: <RequirePermission anyOf={[Permission.TicketsCreate]} />,
@@ -73,6 +76,10 @@ export const routes: RouteObject[] = [
               {
                 element: <RequirePermission anyOf={[Permission.CategoriesManage]} />,
                 children: [{ path: 'categorias', element: <CategoriesPage /> }],
+              },
+              {
+                element: <RequirePermission anyOf={[Permission.SlaManage, Permission.TicketsViewAll, Permission.TicketsHandle]} />,
+                children: [{ path: 'sla', element: <SlaPoliciesPage /> }],
               },
               { path: '*', element: <NotFoundPage /> },
             ],

@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 use Leviair\Console\CreateAdminCommand;
 use Leviair\Console\DemoResetCommand;
+use Leviair\Console\WorkerCommand;
 use Leviair\Kernel;
 use Leviair\Shared\Config\Settings;
 use Symfony\Component\Console\Application;
@@ -17,6 +18,7 @@ $application = new Application(Settings::APP_NAME, Settings::APP_VERSION);
 $application->addCommands([
     $container->get(CreateAdminCommand::class),
     $container->get(DemoResetCommand::class),
+    $container->get(WorkerCommand::class),
 ]);
 
 exit($application->run());

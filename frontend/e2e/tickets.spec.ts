@@ -36,7 +36,7 @@ test('ciclo completo: el usuario abre un ticket, la técnica lo resuelve y el us
   const technician = await technicianContext.newPage();
   await login(technician, ACCOUNTS.technician);
   await technician.goto('/tickets');
-  await technician.getByRole('button', { name: 'Sin asignar' }).click();
+  await technician.getByRole('button', { name: /^Sin asignar/ }).click();
   await technician.getByRole('link', { name: title }).click();
   await expect(technician.getByRole('heading', { level: 1, name: title })).toBeVisible();
 
@@ -91,7 +91,7 @@ test('un usuario solo accede a sus tickets y no a la configuración', async ({ p
   const adminPage = await admin?.newPage();
   if (!adminPage || !admin) throw new Error('No se pudo abrir otro contexto');
   await login(adminPage, ACCOUNTS.admin);
-  const all = (await (await adminPage.request.get('/api/v1/tickets?search=wifi')).json()) as { data: { id: number }[] };
+  const all = (await (await adminPage.request.get('/api/v1/tickets?search=Cortes%20de%20wifi')).json()) as { data: { id: number }[] };
   const foreignId = all.data[0]?.id;
   expect(foreignId).toBeDefined();
   await admin.close();

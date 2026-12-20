@@ -11,14 +11,14 @@ final readonly class SupportGroupRepository
     public function __construct(private PDO $pdo) {}
 
     /**
-     * @return list<array{id: int, name: string, description: string|null, memberCount: int}>
+     * @return list<array{id: int, name: string, description: string|null, autoAssign: bool, memberCount: int}>
      */
     public function all(): array
     {
         $rows = $this->pdo->query(
-            'SELECT g.id, g.name, g.description, COUNT(sgu.user_id) AS member_count
+            'SELECT g.id, g.name, g.description, g.auto_assign, COUNT(sgu.user_id) AS member_count
              FROM support_groups g LEFT JOIN support_group_user sgu ON sgu.support_group_id = g.id
-             GROUP BY g.id, g.name, g.description ORDER BY g.name',
+             GROUP BY g.id, g.name, g.description, g.auto_assign ORDER BY g.name',
         );
 
         return array_values(array_map(
@@ -26,6 +26,7 @@ final readonly class SupportGroupRepository
                 'id' => (int) $row['id'],
                 'name' => (string) $row['name'],
                 'description' => is_string($row['description']) ? $row['description'] : null,
+                'autoAssign' => (bool) $row['auto_assign'],
                 'memberCount' => (int) $row['member_count'],
             ],
             $rows === false ? [] : $rows->fetchAll(),
@@ -33,7 +34,7 @@ final readonly class SupportGroupRepository
     }
 
     /**
-     * @return array{id: int, name: string, description: string|null, memberCount: int}|null
+     * @return array{id: int, name: string, description: string|null, autoAssign: bool, memberCount: int}|null
      */
     public function find(int $id): ?array
     {
@@ -71,18 +72,18 @@ final readonly class SupportGroupRepository
         return $statement->fetchColumn() !== false;
     }
 
-    public function insert(string $name, ?string $description, string $now): int
+    public function insert(string $name, ?string $description, bool $autoAssign, string $now): int
     {
-        $this->pdo->prepare('INSERT INTO support_groups (name, description, created_at, updated_at) VALUES (?, ?, ?, ?)')
-            ->execute([$name, $description, $now, $now]);
+        $this->pdo->prepare('INSERT INTO support_groups (name, description, auto_assign, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+            ->execute([$name, $description, $autoAssign ? 1 : 0, $now, $now]);
 
         return (int) $this->pdo->lastInsertId();
     }
 
-    public function update(int $id, string $name, ?string $description, string $now): void
+    public function update(int $id, string $name, ?string $description, bool $autoAssign, string $now): void
     {
-        $this->pdo->prepare('UPDATE support_groups SET name = ?, description = ?, updated_at = ? WHERE id = ?')
-            ->execute([$name, $description, $now, $id]);
+        $this->pdo->prepare('UPDATE support_groups SET name = ?, description = ?, auto_assign = ?, updated_at = ? WHERE id = ?')
+            ->execute([$name, $description, $autoAssign ? 1 : 0, $now, $id]);
     }
 
     public function hasTickets(int $id): bool

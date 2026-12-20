@@ -22,4 +22,5 @@ final class Permission
     /** Ver y gestionar todos los tickets y reasignarlos entre grupos. */
     public const string TICKETS_VIEW_ALL = 'tickets.view_all';
     public const string CATEGORIES_MANAGE = 'categories.manage';
+    public const string SLA_MANAGE = 'sla.manage';
 }

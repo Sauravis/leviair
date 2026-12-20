@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LEVIAIR API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     API REST de LEVIAIR (plataforma ITSM).
 
@@ -34,6 +34,7 @@ info:
       | `tickets.handle` | | ✓ | ✓ | ✓ |
       | `tickets.view_all` | | | ✓ | ✓ |
       | `categories.manage` | | | | ✓ |
+      | `sla.manage` | | | | ✓ |
 
     ## Visibilidad de los tickets
 
@@ -42,6 +43,13 @@ info:
     - **Supervisión** (`tickets.view_all`): todos.
     - Un ticket fuera de su alcance responde `404`, no `403`, para no revelar que existe.
     - Lo que cada usuario puede hacer con un ticket concreto se devuelve en `allowed`.
+    - El seguimiento SLA (`sla`) solo se entrega al personal de soporte.
+
+    ## Prioridad y SLA
+
+    La prioridad se calcula con la matriz impacto × urgencia y no se puede enviar (`422`).
+    Los objetivos de respuesta y resolución de cada prioridad se consultan en `GET /sla/policies`.
+    Los plazos se miden en tiempo natural (24×7); el estado pendiente pausa el de resolución.
 servers:
   - url: http://localhost:8080/api/v1
     description: Desarrollo (Docker)
@@ -59,6 +67,10 @@ tags:
     description: Incidencias y solicitudes, comentarios, adjuntos e historial
   - name: Categorías
     description: Catálogo de categorías de tickets
+  - name: SLA
+    description: Matriz de prioridad y objetivos de respuesta y resolución
+  - name: Notificaciones
+    description: Avisos internos del usuario conectado
 
 security:
   - session: []
@@ -606,7 +618,9 @@ paths:
         - { name: groupId, in: query, schema: { type: integer, minimum: 1 } }
         - { name: assignee, in: query, schema: { type: string, enum: [me, none] } }
         - { name: requester, in: query, schema: { type: string, enum: [me] } }
-        - { name: sort, in: query, schema: { type: string, enum: [updated, created, priority], default: updated } }
+        - { name: groups, in: query, schema: { type: string, enum: [mine] }, description: 'Solo los tickets de los grupos del usuario.' }
+        - { name: sla, in: query, schema: { type: string, enum: [at_risk, breached] }, description: 'Tickets abiertos con el SLA en riesgo o incumplido. Se ignora para quien no atiende tickets.' }
+        - { name: sort, in: query, schema: { type: string, enum: [updated, created, priority, due], default: updated }, description: '`due`: vencimiento de resolución más próximo (se ignora para quien no atiende tickets).' }
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
       responses:
@@ -628,10 +642,13 @@ paths:
       summary: Abre un ticket
       description: |
         Permiso: `tickets.create`. Sin grupo, el ticket va al grupo por defecto de la categoría.
-        Prioridad por defecto: `P3`. Con responsable, el ticket nace `assigned`; si no, `new`.
+        Impacto y urgencia por defecto: `medium` (prioridad `P3`). Con responsable, el ticket nace
+        `assigned`; si no, y el grupo tiene reparto automático, se asigna al miembro con menos
+        tickets abiertos. Si no, nace `new`. Los vencimientos SLA se calculan al crearlo.
 
-        `requesterId`, `priority`, `groupId` y `assigneeId` solo los puede enviar el personal de
+        `requesterId`, `impact`, `urgency`, `groupId` y `assigneeId` solo los puede enviar el personal de
         soporte (`tickets.handle` o `tickets.view_all`); un usuario que los envíe recibe `422`.
+        `priority` no se acepta: se calcula.
       operationId: createTicket
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -657,7 +674,7 @@ paths:
     get:
       tags: [Tickets]
       summary: Catálogos para los formularios
-      description: 'Permiso: `tickets.create`. Categorías activas y prioridades; los grupos solo para el personal de soporte (lista vacía para el resto).'
+      description: 'Permiso: `tickets.create`. Categorías activas y prioridades. El personal de soporte recibe además los grupos, los objetivos SLA de cada prioridad y la matriz (para el resto, `groups` vacío y `matrix` nulo).'
       operationId: ticketCatalog
       responses:
         '200':
@@ -680,10 +697,45 @@ paths:
                             description: { type: [string, 'null'] }
                       priorities:
                         type: array
-                        items: { $ref: '#/components/schemas/Priority' }
+                        items:
+                          oneOf:
+                            - $ref: '#/components/schemas/Priority'
+                            - $ref: '#/components/schemas/PriorityTarget'
                       groups:
                         type: array
                         items: { $ref: '#/components/schemas/Reference' }
+                      matrix:
+                        oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/PriorityMatrix' }]
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /tickets/queues:
+    get:
+      tags: [Tickets]
+      summary: Contadores de las bandejas de trabajo
+      description: |
+        Permiso: `tickets.handle` o `tickets.view_all`. Tickets abiertos visibles para el usuario:
+
+        - `mine`: asignados a él (`assignee=me&status=open`);
+        - `unassigned`: sin responsable en sus grupos (`assignee=none&groups=mine`; la supervisión, todos);
+        - `atRisk` y `breached`: con el SLA en riesgo o incumplido (`sla=at_risk|breached`).
+      operationId: ticketQueues
+      responses:
+        '200':
+          description: Contadores.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [mine, unassigned, atRisk, breached]
+                    properties:
+                      mine: { type: integer }
+                      unassigned: { type: integer }
+                      atRisk: { type: integer }
+                      breached: { type: integer }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -764,11 +816,14 @@ paths:
 
         - `title` y `description`: el personal con acceso al ticket mientras no esté cerrado; el
           solicitante solo mientras siga en `new`.
-        - `type`, `categoryId`, `priority` y `assigneeId`: personal de soporte con acceso al ticket.
+        - `type`, `categoryId`, `impact`, `urgency` y `assigneeId`: personal de soporte con acceso al ticket.
+          Cambiar impacto o urgencia recalcula la prioridad y desplaza los vencimientos SLA abiertos.
+          `priority` no se acepta (`422`).
           El responsable debe ser personal activo del grupo del ticket. Asignar a otra persona
           pasa el ticket a `assigned` y quitarla lo devuelve a `new`.
         - `groupId`: solo supervisión (`tickets.view_all`). Si el responsable no pertenece al nuevo
-          grupo, se le quita.
+          grupo, se le quita; si el nuevo grupo tiene reparto automático y no se envía `assigneeId`,
+          se asigna al miembro con menos carga.
 
         Sin permiso para un campo: `403`. Ticket cerrado: `409 ticket_closed`.
       operationId: updateTicket
@@ -845,7 +900,13 @@ paths:
     post:
       tags: [Tickets]
       summary: Añade un comentario o una nota interna
-      description: 'Pueden comentar el solicitante y el personal con acceso al ticket. `internal: true` solo para el personal de soporte (si no, `403`). Ticket cerrado: `409 ticket_closed`.'
+      description: |
+        Pueden comentar el solicitante y el personal con acceso al ticket. `internal: true` solo para
+        el personal de soporte (si no, `403`). Ticket cerrado: `409 ticket_closed`.
+
+        - El primer comentario público del soporte cumple el SLA de primera respuesta.
+        - Si el solicitante comenta un ticket `pending`, el ticket vuelve a `in_progress`
+          automáticamente y se reanuda el SLA.
       operationId: commentTicket
       requestBody:
         required: true
@@ -934,6 +995,137 @@ paths:
           content:
             application/octet-stream:
               schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /sla/policies:
+    get:
+      tags: [SLA]
+      summary: Matriz de prioridad y objetivos SLA
+      description: 'Permiso: `tickets.handle`, `tickets.view_all` o `sla.manage`.'
+      operationId: slaPolicies
+      responses:
+        '200':
+          description: Objetivos por prioridad y matriz.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/SlaPolicies' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /sla/policies/{code}:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string, pattern: '^P[1-9]$' } }
+      - $ref: '#/components/parameters/CsrfToken'
+    patch:
+      tags: [SLA]
+      summary: Cambia los objetivos de una prioridad
+      description: |
+        Permiso: `sla.manage`. Ambos tiempos en minutos, entre 1 y 525600 (un año), y la respuesta
+        no puede superar a la resolución. Se aplica a los tickets nuevos y a los que cambien de
+        prioridad desde ese momento. Se audita como `sla.updated`.
+      operationId: updateSlaPolicy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [responseMinutes, resolutionMinutes]
+              properties:
+                responseMinutes: { type: integer, minimum: 1, maximum: 525600 }
+                resolutionMinutes: { type: integer, minimum: 1, maximum: 525600 }
+      responses:
+        '200':
+          description: Políticas actualizadas.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/SlaPolicies' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /notifications:
+    get:
+      tags: [Notificaciones]
+      summary: Notificaciones del usuario conectado
+      description: 'Sesión iniciada. Las más recientes primero; `meta.unread` es el total sin leer.'
+      operationId: listNotifications
+      parameters:
+        - { name: unread, in: query, schema: { type: integer, enum: [1] }, description: 'Solo las no leídas.' }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Página de notificaciones.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Notification' }
+                  meta:
+                    allOf:
+                      - $ref: '#/components/schemas/PageMeta'
+                      - type: object
+                        properties:
+                          unread: { type: integer }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /notifications/unread-count:
+    get:
+      tags: [Notificaciones]
+      summary: Número de notificaciones sin leer
+      operationId: unreadNotifications
+      responses:
+        '200':
+          description: Contador.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UnreadCount' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /notifications/read-all:
+    parameters:
+      - $ref: '#/components/parameters/CsrfToken'
+    post:
+      tags: [Notificaciones]
+      summary: Marca todas como leídas
+      operationId: readAllNotifications
+      responses:
+        '200':
+          description: Contador actualizado (0).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UnreadCount' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /notifications/{id}/read:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/CsrfToken'
+    post:
+      tags: [Notificaciones]
+      summary: Marca una notificación como leída
+      description: 'Solo las propias: la de otra persona responde `404`.'
+      operationId: readNotification
+      responses:
+        '200':
+          description: Contador actualizado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UnreadCount' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1067,7 +1259,7 @@ components:
 
     Permission:
       type: string
-      enum: [users.view, users.manage, departments.manage, groups.manage, tickets.create, tickets.handle, tickets.view_all, categories.manage]
+      enum: [users.view, users.manage, departments.manage, groups.manage, tickets.create, tickets.handle, tickets.view_all, categories.manage, sla.manage]
 
     NewPassword:
       type: string
@@ -1183,6 +1375,7 @@ components:
         id: { type: integer }
         name: { type: string }
         description: { type: [string, 'null'] }
+        autoAssign: { type: boolean, description: 'Asigna los tickets nuevos al miembro activo con menos tickets abiertos.' }
         memberCount: { type: integer }
 
     SupportGroupInput:
@@ -1191,6 +1384,7 @@ components:
       properties:
         name: { type: string, maxLength: 120 }
         description: { type: [string, 'null'], maxLength: 255 }
+        autoAssign: { type: boolean, default: false }
 
     Reference:
       type: object
@@ -1214,6 +1408,90 @@ components:
         code: { type: string, examples: [P1] }
         name: { type: string, examples: [Crítica] }
 
+    PriorityTarget:
+      allOf:
+        - $ref: '#/components/schemas/Priority'
+        - type: object
+          properties:
+            responseMinutes: { type: integer, examples: [15] }
+            resolutionMinutes: { type: integer, examples: [240] }
+
+    Level:
+      type: string
+      enum: [high, medium, low]
+
+    PriorityMatrix:
+      type: object
+      description: 'Impacto → urgencia → código de prioridad.'
+      examples:
+        - high: { high: P1, medium: P2, low: P3 }
+          medium: { high: P2, medium: P3, low: P4 }
+          low: { high: P3, medium: P4, low: P4 }
+      additionalProperties:
+        type: object
+        additionalProperties: { type: string }
+
+    SlaPolicies:
+      type: object
+      properties:
+        priorities:
+          type: array
+          items: { $ref: '#/components/schemas/PriorityTarget' }
+        matrix: { $ref: '#/components/schemas/PriorityMatrix' }
+
+    SlaState:
+      type: string
+      enum: [on_track, at_risk, breached, met, paused]
+      description: '`at_risk`: queda el 25 % del objetivo o menos.'
+
+    TicketSla:
+      type: object
+      description: 'Solo para el personal de soporte. `state` es el más grave de los dos relojes.'
+      properties:
+        state: { $ref: '#/components/schemas/SlaState' }
+        response:
+          oneOf:
+            - type: 'null'
+            - type: object
+              properties:
+                dueAt: { type: string, format: date-time }
+                state: { $ref: '#/components/schemas/SlaState' }
+                respondedAt: { type: [string, 'null'], format: date-time }
+        resolution:
+          oneOf:
+            - type: 'null'
+            - type: object
+              properties:
+                dueAt: { type: string, format: date-time }
+                state: { $ref: '#/components/schemas/SlaState' }
+                pausedSince: { type: [string, 'null'], format: date-time }
+        targets:
+          type: object
+          properties:
+            responseMinutes: { type: integer }
+            resolutionMinutes: { type: integer }
+
+    Notification:
+      type: object
+      properties:
+        id: { type: integer }
+        ticketId: { type: [integer, 'null'] }
+        type:
+          type: string
+          examples: [ticket.assigned, ticket.unassigned, ticket.reply, ticket.requester_reply, ticket.pending, ticket.resolved, ticket.reopened, ticket.auto_closed, sla.at_risk, sla.breached]
+        title: { type: string }
+        body: { type: [string, 'null'] }
+        readAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    UnreadCount:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            unread: { type: integer }
+
     TicketSummary:
       type: object
       required: [id, code, type, title, status, priority, category, group, assignee, requester, createdAt, updatedAt, resolvedAt, closedAt]
@@ -1224,6 +1502,11 @@ components:
         title: { type: string }
         status: { $ref: '#/components/schemas/TicketStatus' }
         priority: { $ref: '#/components/schemas/Priority' }
+        impact: { $ref: '#/components/schemas/Level' }
+        urgency: { $ref: '#/components/schemas/Level' }
+        sla:
+          description: 'Solo para el personal de soporte (ausente para el resto).'
+          oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/TicketSla' }]
         category:
           oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/Reference' }]
         group:
@@ -1278,7 +1561,7 @@ components:
                         oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/Reference' }]
                       field:
                         type: string
-                        enum: [created, title, description, type, category, priority, group, assignee, status]
+                        enum: [created, title, description, type, category, impact, urgency, priority, group, assignee, status, attachment]
                       oldValue: { type: [string, 'null'] }
                       newValue: { type: [string, 'null'] }
                       createdAt: { type: string, format: date-time }
@@ -1287,7 +1570,7 @@ components:
               description: Acciones que el usuario actual puede hacer sobre este ticket.
               properties:
                 edit: { type: boolean, description: Editar título y descripción. }
-                classify: { type: boolean, description: 'Cambiar tipo, categoría, prioridad y responsable.' }
+                classify: { type: boolean, description: 'Cambiar tipo, categoría, impacto, urgencia y responsable.' }
                 changeGroup: { type: boolean }
                 statuses:
                   type: array
@@ -1305,7 +1588,8 @@ components:
         description: { type: string, maxLength: 10000 }
         categoryId: { type: integer }
         requesterId: { type: integer, description: 'Solo personal de soporte. Por defecto, quien lo abre.' }
-        priority: { type: string, description: 'Solo personal de soporte. Por defecto, `P3`.' }
+        impact: { $ref: '#/components/schemas/Level', description: 'Solo personal de soporte. Por defecto, `medium`.' }
+        urgency: { $ref: '#/components/schemas/Level', description: 'Solo personal de soporte. Por defecto, `medium`.' }
         groupId: { type: integer, description: 'Solo personal de soporte. Por defecto, el grupo de la categoría.' }
         assigneeId: { type: integer, description: 'Solo personal de soporte.' }
 
@@ -1317,7 +1601,8 @@ components:
         description: { type: string, maxLength: 10000 }
         type: { $ref: '#/components/schemas/TicketType' }
         categoryId: { type: integer }
-        priority: { type: string }
+        impact: { $ref: '#/components/schemas/Level' }
+        urgency: { $ref: '#/components/schemas/Level' }
         groupId: { type: [integer, 'null'] }
         assigneeId: { type: [integer, 'null'] }
 

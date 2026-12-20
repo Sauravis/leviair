@@ -1,7 +1,7 @@
 # Fase 2 · Tickets y portal
 
 - **Versión:** 0.3.0
-- **Estado:** en revisión (PR hacia `main`, sin integrar).
+- **Estado:** completada. [PR #5](https://github.com/Sauravis/leviair/pull/5) integrada en `main` y etiqueta `v0.3.0`.
 - **Decisiones:** [ADR 0006](../adr/0006-modelo-y-autorizacion-de-tickets.md).
 
 ## Alcance
@@ -115,6 +115,8 @@ Escenarios extremo a extremo nuevos:
 - alcance del usuario: solo ve sus tickets, recibe `404` en uno ajeno y `403` en las categorías.
 
 ## Limitaciones conocidas
+
+> Las tres primeras se resuelven en la [fase 3](fase-3.md).
 
 - No hay bandejas por grupo ni asignación automática: la cola del técnico es el listado con la vista «Sin asignar» o «Asignados a mí». Llegan en la fase 3, con la matriz de prioridad, los SLA y las notificaciones.
 - Cuando el solicitante responde a un ticket `pending`, el estado no cambia solo; lo cambia el técnico.

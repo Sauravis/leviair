@@ -12,6 +12,9 @@ use Leviair\Shared\Http\ApiException;
 use Leviair\Shared\Http\ClientContext;
 use Leviair\Shared\Http\Input;
 use Leviair\Shared\Http\Pagination;
+use Leviair\Sla\Domain\Level;
+use Leviair\Sla\Domain\PriorityMatrix;
+use Leviair\Sla\Domain\SlaClock;
 use Leviair\Tickets\Domain\Ticket;
 use Leviair\Tickets\Domain\TicketAccess;
 use Leviair\Tickets\Domain\TicketActor;
@@ -28,7 +31,9 @@ use Leviair\Tickets\Repository\TicketRepository;
  *
  * Toda modificación se hace en una transacción que bloquea la fila del ticket, y
  * las reglas se evalúan sobre el estado bloqueado (TicketPolicy). Cada cambio deja
- * una entrada en ticket_history (línea de tiempo) y en audit_logs.
+ * una entrada en ticket_history (línea de tiempo) y en audit_logs, actualiza los
+ * relojes de SLA (SlaClock) y crea las notificaciones (TicketNotifier) en la misma
+ * transacción.
  *
  * Un ticket que el actor no puede ver responde 404, no 403: no se revela que existe.
  *
@@ -40,11 +45,14 @@ final readonly class TicketService
     public const int DESCRIPTION_MAX = 10000;
     public const int COMMENT_MAX = 5000;
 
+    private const string PRIORITY_IS_DERIVED = 'La prioridad se calcula a partir del impacto y la urgencia.';
+
     public function __construct(
         private TicketRepository $tickets,
         private CategoryRepository $categories,
         private PriorityRepository $priorities,
         private TicketPeopleRepository $people,
+        private TicketNotifier $notifier,
         private AuditLogger $audit,
         private TransactionRunner $transactions,
         private Clock $clock,
@@ -62,18 +70,45 @@ final readonly class TicketService
      */
     public function search(TicketActor $actor, array $filters, Pagination $pagination): array
     {
-        return $this->tickets->search($actor, $filters, $pagination);
+        // El SLA es información interna del soporte: quien no atiende tickets no puede
+        // deducirlo filtrando u ordenando por vencimiento.
+        if (!$actor->isHandler()) {
+            unset($filters['sla']);
+            if (($filters['sort'] ?? null) === 'due') {
+                unset($filters['sort']);
+            }
+        }
+
+        return $this->tickets->search($actor, $filters, $pagination, $this->clock->now());
     }
 
     /**
-     * Ficha completa: datos, adjuntos, línea de tiempo y acciones permitidas al actor.
+     * Bandejas de trabajo del personal de soporte: cuántos tickets hay en cada una.
+     *
+     * @return array{mine: int, unassigned: int, atRisk: int, breached: int}
+     */
+    public function queues(TicketActor $actor): array
+    {
+        $now = $this->clock->now();
+
+        return [
+            'mine' => $this->tickets->count($actor, ['assignee' => 'me', 'status' => 'open'], $now),
+            'unassigned' => $this->tickets->count($actor, self::unassignedQueue($actor), $now),
+            'atRisk' => $this->tickets->count($actor, ['sla' => 'at_risk'], $now),
+            'breached' => $this->tickets->count($actor, ['sla' => 'breached'], $now),
+        ];
+    }
+
+    /**
+     * Ficha completa: datos, SLA (solo soporte), adjuntos, línea de tiempo y acciones permitidas.
      *
      * @return array<string, mixed>
      */
     public function get(TicketActor $actor, int $id): array
     {
         $ticket = $this->visible($actor, $this->tickets->find($id));
-        $detail = $this->tickets->detail($id) ?? throw self::notFound();
+        $staff = TicketPolicy::access($actor, $ticket) === TicketAccess::Staff;
+        $detail = $this->tickets->detail($id, $staff ? $this->clock->now() : null) ?? throw self::notFound();
 
         return $detail + [
             'attachments' => $this->tickets->attachments($id),
@@ -111,18 +146,21 @@ final readonly class TicketService
         $description = $input->string('description', self::DESCRIPTION_MAX);
         $categoryId = $input->int('categoryId');
 
-        // Solo el personal de soporte abre tickets en nombre de otros, con prioridad, grupo o responsable.
-        $staffFields = ['requesterId', 'priority', 'groupId', 'assigneeId'];
+        // Solo el personal de soporte abre tickets en nombre de otros, con impacto, urgencia, grupo o responsable.
         if (!$actor->isHandler()) {
-            foreach ($staffFields as $field) {
+            foreach (['requesterId', 'impact', 'urgency', 'groupId', 'assigneeId'] as $field) {
                 if ($input->has($field)) {
                     $input->addError($field, 'No puedes indicar este dato al abrir un ticket.');
                 }
             }
         }
+        if ($input->has('priority')) {
+            $input->addError('priority', self::PRIORITY_IS_DERIVED);
+        }
 
         $requesterId = $input->int('requesterId', required: false) ?? $actor->id();
-        $priority = $input->oneOf('priority', $this->priorities->codes(), required: false) ?? PriorityRepository::DEFAULT_CODE;
+        $impact = Level::from($input->oneOf('impact', Level::codes(), required: false) ?? Level::Medium->value);
+        $urgency = Level::from($input->oneOf('urgency', Level::codes(), required: false) ?? Level::Medium->value);
         $groupId = $input->int('groupId', required: false);
         $assigneeId = $input->int('assigneeId', required: false);
 
@@ -145,35 +183,59 @@ final readonly class TicketService
         $input->validate();
         assert($type !== null && $title !== null && $description !== null && $categoryId !== null);
 
-        $status = $assigneeId !== null ? TicketStatus::Assigned : TicketStatus::New;
+        $priority = PriorityMatrix::priorityFor($impact, $urgency);
 
-        $id = $this->transactions->run(function () use ($actor, $client, $type, $title, $description, $categoryId, $requesterId, $priority, $groupId, $assigneeId, $status): int {
-            $now = $this->now();
+        $id = $this->transactions->run(function () use ($actor, $client, $type, $title, $description, $categoryId, $requesterId, $impact, $urgency, $priority, $groupId, $assigneeId): int {
+            $now = $this->clock->now();
+            $at = $now->format('Y-m-d H:i:s');
+
+            $autoAssigned = false;
+            if ($assigneeId === null && $groupId !== null) {
+                $assigneeId = $this->people->autoAssignee($groupId);
+                $autoAssigned = $assigneeId !== null;
+            }
+            $status = $assigneeId !== null ? TicketStatus::Assigned : TicketStatus::New;
+
             $id = $this->tickets->insert([
                 'type' => $type,
                 'title' => $title,
                 'description' => $description,
                 'status' => $status->value,
                 'priority_id' => $this->priorities->idOf($priority),
+                'impact' => $impact->value,
+                'urgency' => $urgency->value,
                 'category_id' => $categoryId,
                 'requester_id' => $requesterId,
                 'created_by' => $actor->id(),
                 'group_id' => $groupId,
                 'assignee_id' => $assigneeId,
-                'now' => $now,
-            ]);
+                'now' => $at,
+            ] + SlaClock::initialDueDates($now, $this->priorities->target($priority)));
 
-            $this->tickets->addHistory($id, $actor->id(), 'created', null, $status->value, $now);
+            $this->tickets->addHistory($id, $actor->id(), 'created', null, $status->value, $at);
+            if ($autoAssigned) {
+                $this->tickets->addHistory($id, null, 'assignee', null, $this->people->userName($assigneeId), $at);
+            }
             $this->audit->record($actor->id(), 'ticket.created', 'ticket', $id, $client, null, [
                 'type' => $type,
                 'title' => $title,
                 'categoryId' => $categoryId,
                 'requesterId' => $requesterId,
+                'impact' => $impact->value,
+                'urgency' => $urgency->value,
                 'priority' => $priority,
                 'groupId' => $groupId,
                 'assigneeId' => $assigneeId,
+                'autoAssigned' => $autoAssigned,
                 'status' => $status->value,
             ]);
+
+            $ticket = $this->tickets->find($id) ?? throw self::notFound();
+            if ($assigneeId !== null) {
+                $this->notifier->assigned($ticket, $assigneeId, $autoAssigned ? null : $actor->id());
+            } elseif ($groupId !== null) {
+                $this->notifier->arrivedUnassigned($ticket, $groupId, $actor->id());
+            }
 
             return $id;
         });
@@ -196,18 +258,22 @@ final readonly class TicketService
             if (($input->has('title') || $input->has('description')) && !TicketPolicy::canEditContent($actor, $ticket)) {
                 throw ApiException::forbidden('Solo puedes modificar el ticket mientras nadie lo haya empezado a atender.');
             }
-            if (array_filter(['type', 'categoryId', 'priority', 'assigneeId'], $input->has(...)) !== [] && !TicketPolicy::canClassify($actor, $ticket)) {
+            if (array_filter(['type', 'categoryId', 'impact', 'urgency', 'assigneeId'], $input->has(...)) !== [] && !TicketPolicy::canClassify($actor, $ticket)) {
                 throw ApiException::forbidden();
             }
             if ($input->has('groupId') && !TicketPolicy::canChangeGroup($actor, $ticket)) {
                 throw ApiException::forbidden('Solo la supervisión puede mover un ticket a otro grupo.');
+            }
+            if ($input->has('priority')) {
+                $input->addError('priority', self::PRIORITY_IS_DERIVED);
             }
 
             $title = $input->string('title', self::TITLE_MAX, required: false);
             $description = $input->string('description', self::DESCRIPTION_MAX, required: false);
             $type = $input->oneOf('type', TicketType::codes(), required: false);
             $categoryId = $input->int('categoryId', required: false);
-            $priority = $input->oneOf('priority', $this->priorities->codes(), required: false);
+            $impactCode = $input->oneOf('impact', Level::codes(), required: false);
+            $urgencyCode = $input->oneOf('urgency', Level::codes(), required: false);
             $groupId = $input->has('groupId') ? $input->int('groupId', required: false) : $ticket->groupId;
             $assigneeId = $input->has('assigneeId') ? $input->int('assigneeId', required: false) : $ticket->assigneeId;
 
@@ -235,13 +301,26 @@ final readonly class TicketService
             }
             $input->validate();
 
+            // Al llegar a un grupo nuevo sin responsable (y sin quitarlo a propósito), asignación automática.
+            $autoAssigned = false;
+            if ($groupId !== null && $groupId !== $ticket->groupId && $assigneeId === null && !$input->has('assigneeId') && $ticket->status->isOpen()) {
+                $assigneeId = $this->people->autoAssignee($groupId);
+                $autoAssigned = $assigneeId !== null;
+            }
+
+            $impact = $impactCode !== null ? Level::from($impactCode) : $ticket->impact;
+            $urgency = $urgencyCode !== null ? Level::from($urgencyCode) : $ticket->urgency;
+            $priority = PriorityMatrix::priorityFor($impact, $urgency);
             $status = self::statusAfterAssignment($ticket, $assigneeId);
+            $now = $this->clock->now();
 
             $changes = array_filter([
                 'title' => $title !== null && $title !== $ticket->title ? [$ticket->title, $title] : null,
                 'description' => $description !== null && $description !== $ticket->description ? [null, null] : null,
                 'type' => $type !== null && $type !== $ticket->type->value ? [$ticket->type->value, $type] : null,
-                'priority' => $priority !== null && $priority !== $ticket->priorityCode ? [$ticket->priorityCode, $priority] : null,
+                'impact' => $impact !== $ticket->impact ? [$ticket->impact->value, $impact->value] : null,
+                'urgency' => $urgency !== $ticket->urgency ? [$ticket->urgency->value, $urgency->value] : null,
+                'priority' => $priority !== $ticket->priorityCode ? [$ticket->priorityCode, $priority] : null,
                 'category' => $categoryId !== null && $categoryId !== $ticket->categoryId
                     ? [$this->people->categoryName($ticket->categoryId), $this->people->categoryName($categoryId)] : null,
                 'group' => $groupId !== $ticket->groupId ? [$this->people->groupName($ticket->groupId), $this->people->groupName($groupId)] : null,
@@ -253,22 +332,30 @@ final readonly class TicketService
                 return;
             }
 
-            $now = $this->now();
+            $at = $now->format('Y-m-d H:i:s');
+            $sla = $priority !== $ticket->priorityCode
+                ? SlaClock::afterPriorityChange($ticket, $this->priorities->target($ticket->priorityCode), $this->priorities->target($priority), $now)
+                : [];
+
             $this->tickets->update($id, array_filter([
                 'title' => $title,
                 'description' => $description,
                 'type' => $type,
-                'priority_id' => $priority !== null ? $this->priorities->idOf($priority) : null,
                 'category_id' => $categoryId,
-            ], static fn(mixed $value): bool => $value !== null) + [
+            ], static fn(mixed $value): bool => $value !== null) + $sla + [
+                'priority_id' => $this->priorities->idOf($priority),
+                'impact' => $impact->value,
+                'urgency' => $urgency->value,
                 'group_id' => $groupId,
                 'assignee_id' => $assigneeId,
                 'status' => $status->value,
-                'updated_at' => $now,
+                'updated_at' => $at,
             ]);
 
             foreach ($changes as $field => [$old, $new]) {
-                $this->tickets->addHistory($id, $actor->id(), $field, $old, $new, $now);
+                // La asignación automática la hace el sistema, no quien cambia el grupo.
+                $author = $field === 'assignee' && $autoAssigned ? null : $actor->id();
+                $this->tickets->addHistory($id, $author, $field, $old, $new, $at);
             }
             $this->audit->record(
                 $actor->id(),
@@ -279,6 +366,13 @@ final readonly class TicketService
                 array_map(static fn(array $change): ?string => $change[0], $changes),
                 array_map(static fn(array $change): ?string => $change[1], $changes),
             );
+
+            $updated = $this->tickets->find($id) ?? throw self::notFound();
+            if ($assigneeId !== null && $assigneeId !== $ticket->assigneeId) {
+                $this->notifier->assigned($updated, $assigneeId, $autoAssigned ? null : $actor->id());
+            } elseif ($assigneeId === null && $groupId !== null && $groupId !== $ticket->groupId) {
+                $this->notifier->arrivedUnassigned($updated, $groupId, $actor->id());
+            }
         });
 
         return $this->get($actor, $id);
@@ -315,18 +409,21 @@ final readonly class TicketService
                     : 'Explica por qué no está resuelto.']);
             }
 
-            $now = $this->now();
-            $this->tickets->update($id, [
+            $now = $this->clock->now();
+            $at = $now->format('Y-m-d H:i:s');
+            $this->tickets->update($id, SlaClock::afterStatusChange($ticket, $target, $this->priorities->target($ticket->priorityCode), $this->respondsAsStaff($actor, $ticket), $now) + [
                 'status' => $target->value,
-                'resolved_at' => $target === TicketStatus::Resolved ? $now : ($target === TicketStatus::Reopened ? null : $this->resolvedAt($ticket)),
-                'closed_at' => $target === TicketStatus::Closed ? $now : null,
-                'updated_at' => $now,
+                'resolved_at' => $target === TicketStatus::Resolved ? $at : ($target === TicketStatus::Reopened ? null : $this->resolvedAt($ticket)),
+                'closed_at' => $target === TicketStatus::Closed ? $at : null,
+                'updated_at' => $at,
             ]);
-            $this->tickets->addHistory($id, $actor->id(), 'status', $ticket->status->value, $target->value, $now);
+            $this->tickets->addHistory($id, $actor->id(), 'status', $ticket->status->value, $target->value, $at);
             if ($comment !== null) {
-                $this->tickets->addComment($id, $actor->id(), $comment, false, $now);
+                $this->tickets->addComment($id, $actor->id(), $comment, false, $at);
             }
             $this->audit->record($actor->id(), 'ticket.status_changed', 'ticket', $id, $client, ['status' => $ticket->status->value], ['status' => $target->value]);
+
+            $this->notifier->statusChanged($ticket, $target, $actor->id(), $comment);
         });
 
         return $this->get($actor, $id);
@@ -335,11 +432,15 @@ final readonly class TicketService
     /**
      * Comentario público o nota interna (solo personal de soporte).
      *
+     * - Un comentario público del soporte cuenta como primera respuesta (SLA).
+     * - Si el solicitante responde a un ticket Pendiente, vuelve a En curso
+     *   automáticamente y el reloj de resolución se reanuda.
+     *
      * @return array<string, mixed> la ficha actualizada
      */
-    public function comment(TicketActor $actor, int $id, Input $input): array
+    public function comment(TicketActor $actor, int $id, Input $input, ClientContext $client): array
     {
-        $this->transactions->run(function () use ($actor, $id, $input): void {
+        $this->transactions->run(function () use ($actor, $id, $input, $client): void {
             $ticket = $this->visible($actor, $this->tickets->lock($id));
             self::assertNotClosed($ticket);
 
@@ -352,28 +453,66 @@ final readonly class TicketService
                 throw ApiException::forbidden('Solo el personal de soporte puede escribir notas internas.');
             }
 
-            $now = $this->now();
-            $this->tickets->addComment($id, $actor->id(), $body, $internal, $now);
-            $this->tickets->update($id, ['updated_at' => $now]);
+            $now = $this->clock->now();
+            $at = $now->format('Y-m-d H:i:s');
+            $this->tickets->addComment($id, $actor->id(), $body, $internal, $at);
+
+            if ($internal) {
+                $this->tickets->update($id, ['updated_at' => $at]);
+
+                return;
+            }
+
+            if ($this->respondsAsStaff($actor, $ticket)) {
+                $this->tickets->update($id, SlaClock::afterResponse($ticket, $now) + ['updated_at' => $at]);
+                $this->notifier->staffReplied($ticket, $actor->id(), $body);
+
+                return;
+            }
+
+            $reactivate = $actor->id() === $ticket->requesterId && $ticket->status === TicketStatus::Pending;
+            if (!$reactivate) {
+                $this->tickets->update($id, ['updated_at' => $at]);
+                $this->notifier->requesterReplied($ticket, $actor->id(), $body, false);
+
+                return;
+            }
+
+            // Respuesta del solicitante a un ticket pendiente: vuelve a En curso (lo hace el sistema).
+            $target = TicketStatus::InProgress;
+            $this->tickets->update($id, SlaClock::afterStatusChange($ticket, $target, $this->priorities->target($ticket->priorityCode), false, $now) + [
+                'status' => $target->value,
+                'updated_at' => $at,
+            ]);
+            $this->tickets->addHistory($id, null, 'status', $ticket->status->value, $target->value, $at);
+            $this->audit->record(null, 'ticket.status_changed', 'ticket', $id, $client, ['status' => $ticket->status->value], [
+                'status' => $target->value,
+                'reason' => 'requester_reply',
+            ]);
+            $this->notifier->requesterReplied($ticket, $actor->id(), $body, true);
         });
 
         return $this->get($actor, $id);
     }
 
     /**
-     * Datos para los formularios de tickets.
+     * Datos para los formularios de tickets. El soporte recibe además los grupos, la
+     * matriz de prioridad y los objetivos de SLA.
      *
-     * @return array{categories: list<array{id: int, name: string, description: string|null}>, priorities: list<array{code: string, name: string}>, groups: list<array{id: int, name: string}>}
+     * @return array<string, mixed>
      */
     public function catalog(TicketActor $actor): array
     {
+        $staff = $actor->isHandler();
+
         return [
             'categories' => array_map(
                 static fn(array $category): array => ['id' => $category['id'], 'name' => $category['name'], 'description' => $category['description']],
                 $this->categories->all(activeOnly: true),
             ),
-            'priorities' => $this->priorities->all(),
-            'groups' => $actor->isHandler() ? $this->people->groups() : [],
+            'priorities' => $staff ? $this->priorities->targets() : $this->priorities->all(),
+            'groups' => $staff ? $this->people->groups() : [],
+            'matrix' => $staff ? PriorityMatrix::table() : null,
         ];
     }
 
@@ -397,6 +536,22 @@ final readonly class TicketService
     public function requesters(string $search): array
     {
         return $this->people->requesters($search);
+    }
+
+    /**
+     * Bandeja «Sin asignar»: la de los grupos del técnico; la supervisión ve todas.
+     *
+     * @return TicketFilters
+     */
+    public static function unassignedQueue(TicketActor $actor): array
+    {
+        return ['assignee' => 'none', 'status' => 'open'] + ($actor->seesAll() ? [] : ['groups' => 'mine']);
+    }
+
+    /** El soporte responde (no el propio solicitante): cuenta para el SLA de respuesta. */
+    private function respondsAsStaff(TicketActor $actor, Ticket $ticket): bool
+    {
+        return TicketPolicy::access($actor, $ticket) === TicketAccess::Staff && $actor->id() !== $ticket->requesterId;
     }
 
     /**
@@ -471,10 +626,5 @@ final readonly class TicketService
     private static function notFound(): ApiException
     {
         return ApiException::notFound('Ticket no encontrado.');
-    }
-
-    private function now(): string
-    {
-        return $this->clock->now()->format('Y-m-d H:i:s');
     }
 }

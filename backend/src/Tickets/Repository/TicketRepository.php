@@ -8,6 +8,9 @@ use DateTimeImmutable;
 use DateTimeZone;
 use Leviair\Shared\Database\Rows;
 use Leviair\Shared\Http\Pagination;
+use Leviair\Sla\Domain\Level;
+use Leviair\Sla\Domain\SlaClock;
+use Leviair\Sla\Domain\SlaTarget;
 use Leviair\Tickets\Domain\Ticket;
 use Leviair\Tickets\Domain\TicketActor;
 use Leviair\Tickets\Domain\TicketStatus;
@@ -17,23 +20,30 @@ use PDO;
 /**
  * Tickets, su historial, comentarios y adjuntos.
  *
- * @phpstan-type TicketFilters array{search?: string|null, status?: string|null, priority?: string|null, type?: string|null, categoryId?: int|null, groupId?: int|null, assignee?: string|null, requester?: string|null, sort?: string|null}
+ * @phpstan-type TicketFilters array{search?: string|null, status?: string|null, priority?: string|null, type?: string|null, categoryId?: int|null, groupId?: int|null, assignee?: string|null, requester?: string|null, groups?: string|null, sla?: string|null, sort?: string|null}
  */
 final readonly class TicketRepository
 {
     /** Columnas modificables con update(). */
-    private const array UPDATABLE = ['type', 'title', 'description', 'status', 'priority_id', 'category_id', 'group_id', 'assignee_id', 'resolved_at', 'closed_at', 'updated_at'];
+    private const array UPDATABLE = [
+        'type', 'title', 'description', 'status', 'priority_id', 'impact', 'urgency', 'category_id', 'group_id', 'assignee_id',
+        'first_response_at', 'response_due_at', 'resolution_due_at', 'sla_paused_at', 'response_breached_at', 'resolution_warned_at',
+        'resolution_breached_at', 'resolved_at', 'closed_at', 'updated_at',
+    ];
 
     /** Orden permitido (lista blanca). */
     private const array SORTS = [
         'updated' => 't.updated_at DESC, t.id DESC',
         'created' => 't.created_at DESC, t.id DESC',
         'priority' => 'p.sort ASC, t.updated_at DESC, t.id DESC',
+        // Primero lo que vence antes (los tickets sin vencimiento, al final).
+        'due' => 't.resolution_due_at IS NULL, t.resolution_due_at ASC, t.id ASC',
     ];
 
     private const string VIEW_SELECT = <<<'SQL'
-        SELECT t.id, t.type, t.title, t.status, t.created_at, t.updated_at, t.resolved_at, t.closed_at,
-               p.code AS priority_code, p.name AS priority_name,
+        SELECT t.id, t.type, t.title, t.status, t.created_at, t.updated_at, t.resolved_at, t.closed_at, t.created_by,
+               t.impact, t.urgency, t.first_response_at, t.response_due_at, t.resolution_due_at, t.sla_paused_at,
+               p.code AS priority_code, p.name AS priority_name, p.response_minutes, p.resolution_minutes,
                t.category_id, c.name AS category_name,
                t.group_id, g.name AS group_name,
                t.assignee_id, a.name AS assignee_name,
@@ -46,19 +56,38 @@ final readonly class TicketRepository
         LEFT JOIN users a ON a.id = t.assignee_id
         SQL;
 
+    /** Abierto y con algún plazo superado (respuesta sin dar o resolución). */
+    private const string SLA_BREACHED = <<<'SQL'
+        (t.status NOT IN ('resolved', 'closed') AND (
+            (t.first_response_at IS NULL AND t.response_due_at < ?)
+            OR (t.sla_paused_at IS NULL AND t.resolution_due_at < ?)
+            OR (t.sla_paused_at IS NOT NULL AND t.resolution_due_at < t.sla_paused_at)
+        ))
+        SQL;
+
+    /** Abierto, sin incumplir, y con menos del 25 % del tiempo objetivo por delante (15 s por minuto objetivo). */
+    private const string SLA_AT_RISK = <<<'SQL'
+        (t.status NOT IN ('resolved', 'closed') AND NOT %s AND (
+            (t.first_response_at IS NULL AND TIMESTAMPDIFF(SECOND, ?, t.response_due_at) <= p.response_minutes * 15)
+            OR (t.sla_paused_at IS NULL AND TIMESTAMPDIFF(SECOND, ?, t.resolution_due_at) <= p.resolution_minutes * 15)
+        ))
+        SQL;
+
     public function __construct(private PDO $pdo) {}
 
     /**
-     * @param array{type: string, title: string, description: string, status: string, priority_id: int, category_id: int, requester_id: int, created_by: int, group_id: int|null, assignee_id: int|null, now: string} $data
+     * @param array{type: string, title: string, description: string, status: string, priority_id: int, impact: string, urgency: string, category_id: int, requester_id: int, created_by: int, group_id: int|null, assignee_id: int|null, response_due_at: string, resolution_due_at: string, now: string} $data
      */
     public function insert(array $data): int
     {
         $this->pdo->prepare(
-            'INSERT INTO tickets (type, title, description, status, priority_id, category_id, requester_id, created_by, group_id, assignee_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO tickets (type, title, description, status, priority_id, impact, urgency, category_id, requester_id, created_by, group_id, assignee_id,
+                                  response_due_at, resolution_due_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )->execute([
-            $data['type'], $data['title'], $data['description'], $data['status'], $data['priority_id'], $data['category_id'],
-            $data['requester_id'], $data['created_by'], $data['group_id'], $data['assignee_id'], $data['now'], $data['now'],
+            $data['type'], $data['title'], $data['description'], $data['status'], $data['priority_id'], $data['impact'], $data['urgency'],
+            $data['category_id'], $data['requester_id'], $data['created_by'], $data['group_id'], $data['assignee_id'],
+            $data['response_due_at'], $data['resolution_due_at'], $data['now'], $data['now'],
         ]);
 
         return (int) $this->pdo->lastInsertId();
@@ -93,12 +122,28 @@ final readonly class TicketRepository
     }
 
     /**
+     * Marca un aviso de SLA como enviado solo si no lo estaba: aunque dos workers
+     * revisen el mismo ticket a la vez, solo uno lo consigue (y solo uno avisa).
+     *
+     * @param 'response_breached_at'|'resolution_warned_at'|'resolution_breached_at' $column
+     */
+    public function claimSlaAlert(int $id, string $column, string $now): bool
+    {
+        $statement = $this->pdo->prepare("UPDATE tickets SET {$column} = ? WHERE id = ? AND {$column} IS NULL");
+        $statement->execute([$now, $id]);
+
+        return $statement->rowCount() === 1;
+    }
+
+    /**
+     * @param DateTimeImmutable|null $now con fecha, incluye la situación del SLA (solo para el soporte)
+     *
      * @return array<string, mixed>|null
      */
-    public function detail(int $id): ?array
+    public function detail(int $id, ?DateTimeImmutable $now = null): ?array
     {
         $statement = $this->pdo->prepare(
-            str_replace('SELECT t.id,', 'SELECT t.id, t.description, t.created_by, cb.name AS creator_name,', self::VIEW_SELECT)
+            str_replace('SELECT t.id,', 'SELECT t.id, t.description, cb.name AS creator_name,', self::VIEW_SELECT)
             . ' JOIN users cb ON cb.id = t.created_by WHERE t.id = ?',
         );
         $statement->execute([$id]);
@@ -108,9 +153,8 @@ final readonly class TicketRepository
             return null;
         }
 
-        return self::view($row) + [
+        return self::view($row, $now) + [
             'description' => (string) $row['description'],
-            'requester' => ['id' => (int) $row['requester_id'], 'name' => (string) $row['requester_name'], 'email' => (string) $row['requester_email']],
             'createdBy' => ['id' => (int) $row['created_by'], 'name' => (string) $row['creator_name']],
         ];
     }
@@ -122,9 +166,100 @@ final readonly class TicketRepository
      *
      * @return array{items: list<array<string, mixed>>, total: int}
      */
-    public function search(TicketActor $actor, array $filters, Pagination $pagination): array
+    public function search(TicketActor $actor, array $filters, Pagination $pagination, DateTimeImmutable $now): array
+    {
+        [$whereSql, $params] = $this->where($actor, $filters, $now);
+        $order = self::SORTS[$filters['sort'] ?? 'updated'] ?? self::SORTS['updated'];
+
+        $statement = $this->pdo->prepare(self::VIEW_SELECT . $whereSql . " ORDER BY {$order} LIMIT ? OFFSET ?");
+        foreach ([...$params, $pagination->perPage, $pagination->offset()] as $index => $value) {
+            $statement->bindValue($index + 1, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $statement->execute();
+
+        $withSla = $actor->isHandler() ? $now : null;
+
+        return [
+            'items' => array_values(array_map(static fn(array $row): array => self::view($row, $withSla), $statement->fetchAll())),
+            'total' => $this->count($actor, $filters, $now),
+        ];
+    }
+
+    /**
+     * @param TicketFilters $filters
+     */
+    public function count(TicketActor $actor, array $filters, DateTimeImmutable $now): int
+    {
+        [$whereSql, $params] = $this->where($actor, $filters, $now);
+
+        $count = $this->pdo->prepare('SELECT COUNT(*) FROM tickets t JOIN priorities p ON p.id = t.priority_id' . $whereSql);
+        $count->execute($params);
+
+        return (int) $count->fetchColumn();
+    }
+
+    /**
+     * Abiertos con algún plazo de SLA superado que aún no se ha avisado, o en riesgo sin avisar.
+     *
+     * @return list<array{id: int, alert: 'response_breached_at'|'resolution_warned_at'|'resolution_breached_at'}>
+     */
+    public function pendingSlaAlerts(DateTimeImmutable $now, int $limit): array
+    {
+        $at = $now->format('Y-m-d H:i:s');
+        $alerts = [];
+        $queries = [
+            'response_breached_at' => ['t.response_breached_at IS NULL AND t.first_response_at IS NULL AND t.response_due_at < ?', [$at]],
+            'resolution_breached_at' => ['t.resolution_breached_at IS NULL AND t.sla_paused_at IS NULL AND t.resolution_due_at < ?', [$at]],
+            'resolution_warned_at' => [
+                't.resolution_warned_at IS NULL AND t.resolution_breached_at IS NULL AND t.sla_paused_at IS NULL
+                 AND t.resolution_due_at >= ? AND TIMESTAMPDIFF(SECOND, ?, t.resolution_due_at) <= p.resolution_minutes * 15',
+                [$at, $at],
+            ],
+        ];
+
+        foreach ($queries as $alert => [$condition, $params]) {
+            $statement = $this->pdo->prepare(
+                "SELECT t.id FROM tickets t JOIN priorities p ON p.id = t.priority_id
+                 WHERE t.status NOT IN ('resolved', 'closed') AND {$condition} ORDER BY t.id LIMIT ?",
+            );
+            foreach ([...$params, $limit] as $index => $value) {
+                $statement->bindValue($index + 1, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+            }
+            $statement->execute();
+            foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $id) {
+                $alerts[] = ['id' => (int) $id, 'alert' => $alert];
+            }
+        }
+
+        return $alerts;
+    }
+
+    /**
+     * Resueltos antes de la fecha indicada (candidatos al cierre automático).
+     *
+     * @return list<int>
+     */
+    public function resolvedBefore(DateTimeImmutable $before, int $limit): array
+    {
+        $statement = $this->pdo->prepare("SELECT id FROM tickets WHERE status = 'resolved' AND resolved_at <= ? ORDER BY resolved_at, id LIMIT ?");
+        $statement->bindValue(1, $before->format('Y-m-d H:i:s'));
+        $statement->bindValue(2, $limit, PDO::PARAM_INT);
+        $statement->execute();
+
+        return array_values(array_map(intval(...), $statement->fetchAll(PDO::FETCH_COLUMN)));
+    }
+
+    /**
+     * Condiciones de visibilidad y filtros.
+     *
+     * @param TicketFilters $filters
+     *
+     * @return array{string, list<int|string>}
+     */
+    private function where(TicketActor $actor, array $filters, DateTimeImmutable $now): array
     {
         [$where, $params] = $this->visibility($actor);
+        $at = $now->format('Y-m-d H:i:s');
 
         $search = $filters['search'] ?? null;
         if ($search !== null) {
@@ -169,20 +304,26 @@ final readonly class TicketRepository
             $params[] = $actor->id();
         }
 
-        $whereSql = $where !== [] ? ' WHERE ' . implode(' AND ', $where) : '';
-        $order = self::SORTS[$filters['sort'] ?? 'updated'] ?? self::SORTS['updated'];
-
-        $count = $this->pdo->prepare('SELECT COUNT(*) FROM tickets t JOIN priorities p ON p.id = t.priority_id' . $whereSql);
-        $count->execute($params);
-        $total = (int) $count->fetchColumn();
-
-        $statement = $this->pdo->prepare(self::VIEW_SELECT . $whereSql . " ORDER BY {$order} LIMIT ? OFFSET ?");
-        foreach ([...$params, $pagination->perPage, $pagination->offset()] as $index => $value) {
-            $statement->bindValue($index + 1, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        // Bandeja del grupo: solo los tickets de los grupos del actor.
+        if (($filters['groups'] ?? null) === 'mine') {
+            if ($actor->groupIds === []) {
+                $where[] = '1 = 0';
+            } else {
+                $where[] = 't.group_id IN (' . implode(', ', array_fill(0, count($actor->groupIds), '?')) . ')';
+                array_push($params, ...$actor->groupIds);
+            }
         }
-        $statement->execute();
 
-        return ['items' => array_values(array_map(self::view(...), $statement->fetchAll())), 'total' => $total];
+        $sla = $filters['sla'] ?? null;
+        if ($sla === 'breached') {
+            $where[] = self::SLA_BREACHED;
+            array_push($params, $at, $at);
+        } elseif ($sla === 'at_risk') {
+            $where[] = sprintf(self::SLA_AT_RISK, self::SLA_BREACHED);
+            array_push($params, $at, $at, $at, $at);
+        }
+
+        return [$where !== [] ? ' WHERE ' . implode(' AND ', $where) : '', $params];
     }
 
     public function addHistory(int $ticketId, ?int $userId, string $field, ?string $oldValue, ?string $newValue, string $now): void
@@ -333,21 +474,27 @@ final readonly class TicketRepository
     private function fetchTicket(int $id, bool $forUpdate): ?Ticket
     {
         $statement = $this->pdo->prepare(
-            'SELECT t.id, t.type, t.title, t.description, t.status, p.code AS priority_code, t.category_id, t.requester_id, t.created_by, t.group_id, t.assignee_id, t.resolved_at
+            'SELECT t.id, t.type, t.title, t.description, t.status, p.code AS priority_code, t.impact, t.urgency, t.category_id, t.requester_id,
+                    t.created_by, t.group_id, t.assignee_id, t.resolved_at, t.created_at, t.first_response_at, t.response_due_at,
+                    t.resolution_due_at, t.sla_paused_at
              FROM tickets t JOIN priorities p ON p.id = t.priority_id WHERE t.id = ?' . ($forUpdate ? ' FOR UPDATE' : ''),
         );
         $statement->execute([$id]);
         $row = $statement->fetch();
 
-        if (!is_array($row)) {
-            return null;
-        }
+        return is_array($row) ? self::hydrate($row) : null;
+    }
 
+    /**
+     * @param array<string, mixed> $row
+     */
+    private static function hydrate(array $row): Ticket
+    {
         return new Ticket(
             id: (int) $row['id'],
             type: TicketType::from((string) $row['type']),
             title: (string) $row['title'],
-            description: (string) $row['description'],
+            description: (string) ($row['description'] ?? ''),
             status: TicketStatus::from((string) $row['status']),
             priorityCode: (string) $row['priority_code'],
             categoryId: (int) $row['category_id'],
@@ -355,26 +502,41 @@ final readonly class TicketRepository
             createdBy: (int) $row['created_by'],
             groupId: Rows::nullableInt($row['group_id']),
             assigneeId: Rows::nullableInt($row['assignee_id']),
-            resolvedAt: is_string($row['resolved_at']) ? new DateTimeImmutable($row['resolved_at'], new DateTimeZone('UTC')) : null,
+            resolvedAt: self::date($row['resolved_at']),
+            impact: Level::tryFrom((string) $row['impact']) ?? Level::Medium,
+            urgency: Level::tryFrom((string) $row['urgency']) ?? Level::Medium,
+            createdAt: self::date($row['created_at']),
+            firstResponseAt: self::date($row['first_response_at']),
+            responseDueAt: self::date($row['response_due_at']),
+            resolutionDueAt: self::date($row['resolution_due_at']),
+            slaPausedAt: self::date($row['sla_paused_at']),
         );
     }
 
+    private static function date(mixed $value): ?DateTimeImmutable
+    {
+        return is_string($value) ? new DateTimeImmutable($value, new DateTimeZone('UTC')) : null;
+    }
+
     /**
-     * @param array<string, mixed> $row
+     * @param array<string, mixed>   $row
+     * @param DateTimeImmutable|null $now con fecha, añade la situación del SLA
      *
      * @return array<string, mixed>
      */
-    private static function view(array $row): array
+    private static function view(array $row, ?DateTimeImmutable $now = null): array
     {
         $type = TicketType::from((string) $row['type']);
 
-        return [
+        $view = [
             'id' => (int) $row['id'],
             'code' => $type->codeFor((int) $row['id']),
             'type' => $type->value,
             'title' => (string) $row['title'],
             'status' => (string) $row['status'],
             'priority' => ['code' => (string) $row['priority_code'], 'name' => (string) $row['priority_name']],
+            'impact' => (string) $row['impact'],
+            'urgency' => (string) $row['urgency'],
             'category' => ['id' => (int) $row['category_id'], 'name' => (string) $row['category_name']],
             'group' => Rows::reference($row['group_id'], $row['group_name']),
             'assignee' => Rows::reference($row['assignee_id'], $row['assignee_name']),
@@ -383,6 +545,40 @@ final readonly class TicketRepository
             'updatedAt' => Rows::isoDate($row['updated_at']),
             'resolvedAt' => Rows::isoDate($row['resolved_at']),
             'closedAt' => Rows::isoDate($row['closed_at']),
+        ];
+
+        if ($now !== null) {
+            $view['sla'] = self::sla(self::hydrate($row), new SlaTarget((string) $row['priority_code'], (int) $row['response_minutes'], (int) $row['resolution_minutes']), $now);
+        }
+
+        return $view;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private static function sla(Ticket $ticket, SlaTarget $target, DateTimeImmutable $now): ?array
+    {
+        $sla = SlaClock::evaluate($ticket, $target, $now);
+        if ($sla === null) {
+            return null;
+        }
+
+        $iso = static fn(DateTimeImmutable $date): string => $date->format('Y-m-d\TH:i:s\Z');
+
+        return [
+            'state' => $sla['state']->value,
+            'response' => $sla['response'] === null ? null : [
+                'dueAt' => $iso($sla['response']['dueAt']),
+                'state' => $sla['response']['state']->value,
+                'respondedAt' => $ticket->firstResponseAt !== null ? $iso($ticket->firstResponseAt) : null,
+            ],
+            'resolution' => $sla['resolution'] === null ? null : [
+                'dueAt' => $iso($sla['resolution']['dueAt']),
+                'state' => $sla['resolution']['state']->value,
+                'pausedSince' => $ticket->slaPausedAt !== null ? $iso($ticket->slaPausedAt) : null,
+            ],
+            'targets' => ['responseMinutes' => $target->responseMinutes, 'resolutionMinutes' => $target->resolutionMinutes],
         ];
     }
 

@@ -17,6 +17,8 @@ function displayValue(field: string, value: string | null): string {
   if (field === 'status' || field === 'created') return STATUS_LABELS[value] ?? value;
   if (field === 'type') return TYPE_LABELS[value] ?? value;
   if (field === 'priority') return es.tickets.priorities[value] ?? value;
+  if (field === 'impact') return es.tickets.levels[value] ?? value;
+  if (field === 'urgency') return es.tickets.urgencyLevels[value] ?? value;
   return value;
 }
 

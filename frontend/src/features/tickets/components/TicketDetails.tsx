@@ -7,7 +7,7 @@ import { useAuth } from '@/features/auth/api';
 import { es } from '@/i18n/es';
 import { formatDateTime } from '@/lib/forms';
 
-import { TICKET_TYPES, ticketsApi, useAssignees, useTicketCatalog, type Reference, type Ticket, type TicketChanges } from '../api';
+import { LEVELS, TICKET_TYPES, ticketsApi, useAssignees, useTicketCatalog, type Level, type Reference, type Ticket, type TicketChanges } from '../api';
 import { PriorityBadge } from './badges';
 import { useTicketAction, type Feedback } from './useTicketAction';
 
@@ -107,20 +107,42 @@ function ClassificationFields({ ticket, onFeedback }: { ticket: Ticket; onFeedba
         ))}
       </SelectField>
 
-      <SelectField
-        label={es.tickets.priority}
-        value={ticket.priority.code}
-        disabled={busy}
-        onChange={(event) => {
-          save({ priority: event.target.value });
-        }}
-      >
-        {(catalog.data?.priorities ?? [ticket.priority]).map((priority) => (
-          <option key={priority.code} value={priority.code}>
-            {priority.name}
-          </option>
-        ))}
-      </SelectField>
+      <div className="grid grid-cols-2 gap-3">
+        <SelectField
+          label={es.tickets.impact}
+          value={ticket.impact}
+          disabled={busy}
+          onChange={(event) => {
+            save({ impact: event.target.value as Level });
+          }}
+        >
+          {LEVELS.map((level) => (
+            <option key={level} value={level}>
+              {es.tickets.levels[level]}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField
+          label={es.tickets.urgency}
+          value={ticket.urgency}
+          disabled={busy}
+          onChange={(event) => {
+            save({ urgency: event.target.value as Level });
+          }}
+        >
+          {LEVELS.map((level) => (
+            <option key={level} value={level}>
+              {es.tickets.urgencyLevels[level]}
+            </option>
+          ))}
+        </SelectField>
+      </div>
+      <dl>
+        <Row label={es.tickets.priority}>
+          <PriorityBadge priority={ticket.priority} />
+          <span className="mt-1 block text-xs text-slate-500">{es.tickets.computedPriorityHint}</span>
+        </Row>
+      </dl>
 
       {ticket.allowed.changeGroup ? (
         <SelectField

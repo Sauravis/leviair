@@ -49,13 +49,17 @@ final class OrganizationTest extends ApiTestCase
         $this->actingAs('admin');
 
         $created = $this->data($this->request('POST', '/api/v1/support-groups', ['name' => 'Soporte N1', 'description' => 'Primer nivel']));
-        self::assertSame(['id' => $created['id'], 'name' => 'Soporte N1', 'description' => 'Primer nivel', 'memberCount' => 0], $created);
+        self::assertSame(['id' => $created['id'], 'name' => 'Soporte N1', 'description' => 'Primer nivel', 'autoAssign' => false, 'memberCount' => 0], $created);
 
         $this->assertFieldError($this->request('POST', '/api/v1/support-groups', ['name' => 'Soporte N1']), 'name');
 
         $updated = $this->data($this->request('PATCH', "/api/v1/support-groups/{$created['id']}", ['name' => 'Soporte Nivel 1', 'description' => null]));
         self::assertSame('Soporte Nivel 1', $updated['name']);
         self::assertNull($updated['description']);
+        self::assertFalse($updated['autoAssign'], 'Editar otros datos no cambia la asignación automática.');
+
+        $automatic = $this->data($this->request('PATCH', "/api/v1/support-groups/{$created['id']}", ['name' => 'Soporte Nivel 1', 'autoAssign' => true]));
+        self::assertTrue($automatic['autoAssign']);
 
         self::assertSame(204, $this->request('DELETE', "/api/v1/support-groups/{$created['id']}")->getStatusCode());
     }
@@ -82,7 +86,7 @@ final class OrganizationTest extends ApiTestCase
             ['tickets.create'],
             ['tickets.create', 'tickets.handle'],
             ['tickets.create', 'tickets.handle', 'tickets.view_all', 'users.view'],
-            ['categories.manage', 'departments.manage', 'groups.manage', 'tickets.create', 'tickets.handle', 'tickets.view_all', 'users.manage', 'users.view'],
+            ['categories.manage', 'departments.manage', 'groups.manage', 'sla.manage', 'tickets.create', 'tickets.handle', 'tickets.view_all', 'users.manage', 'users.view'],
         ], array_column($roles, 'permissions'));
     }
 }

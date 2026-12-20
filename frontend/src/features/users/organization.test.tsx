@@ -89,13 +89,13 @@ describe('Departamentos', () => {
 describe('Grupos de soporte', () => {
   it('lista, crea y elimina grupos', async () => {
     mockSession('admin');
-    let groups: SupportGroup[] = [{ id: 1, name: 'Soporte N1', description: 'Primer nivel', memberCount: 3 }];
+    let groups: SupportGroup[] = [{ id: 1, name: 'Soporte N1', description: 'Primer nivel', autoAssign: false, memberCount: 3 }];
     let created: unknown = null;
     server.use(
       http.get('/api/v1/support-groups', () => HttpResponse.json({ data: groups })),
       http.post('/api/v1/support-groups', async ({ request }) => {
         created = await request.json();
-        groups = [...groups, { id: 2, name: 'Redes', description: null, memberCount: 0 }];
+        groups = [...groups, { id: 2, name: 'Redes', description: null, autoAssign: true, memberCount: 0 }];
         return HttpResponse.json({ data: groups[1] }, { status: 201 });
       }),
       http.delete('/api/v1/support-groups/2', () => {
@@ -111,9 +111,11 @@ describe('Grupos de soporte', () => {
     expect(screen.getByText('Miembros: 3')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Nombre'), 'Redes');
+    await user.click(screen.getByLabelText('Reparto automático'));
     await user.click(screen.getByRole('button', { name: 'Crear' }));
     expect(await screen.findByText('Grupo creado.')).toBeInTheDocument();
-    expect(created).toEqual({ name: 'Redes', description: null });
+    expect(created).toEqual({ name: 'Redes', description: null, autoAssign: true });
+    expect(screen.getAllByText('Reparto automático').length).toBeGreaterThan(1);
 
     await user.click(await screen.findByRole('button', { name: 'Eliminar Redes' }));
     expect(await screen.findByText('Grupo eliminado.')).toBeInTheDocument();

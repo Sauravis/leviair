@@ -14,12 +14,17 @@ const catalog: TicketCatalog = {
     { id: 4, name: 'Software', description: null },
   ],
   priorities: [
-    { code: 'P1', name: 'Crítica' },
-    { code: 'P2', name: 'Alta' },
-    { code: 'P3', name: 'Media' },
-    { code: 'P4', name: 'Baja' },
+    { code: 'P1', name: 'Crítica', responseMinutes: 15, resolutionMinutes: 240 },
+    { code: 'P2', name: 'Alta', responseMinutes: 60, resolutionMinutes: 480 },
+    { code: 'P3', name: 'Media', responseMinutes: 240, resolutionMinutes: 1440 },
+    { code: 'P4', name: 'Baja', responseMinutes: 480, resolutionMinutes: 4320 },
   ],
   groups: [{ id: 10, name: 'Soporte N1' }],
+  matrix: {
+    high: { high: 'P1', medium: 'P2', low: 'P3' },
+    medium: { high: 'P2', medium: 'P3', low: 'P4' },
+    low: { high: 'P3', medium: 'P4', low: 'P4' },
+  },
 };
 
 function makeSummary(overrides: Partial<TicketSummary> = {}): TicketSummary {
@@ -30,6 +35,8 @@ function makeSummary(overrides: Partial<TicketSummary> = {}): TicketSummary {
     title: 'La impresora no imprime',
     status: 'new',
     priority: { code: 'P3', name: 'Media' },
+    impact: 'medium',
+    urgency: 'medium',
     category: { id: 3, name: 'Hardware' },
     group: { id: 10, name: 'Soporte N1' },
     assignee: null,
@@ -109,12 +116,13 @@ describe('Listado de tickets', () => {
     expect(await screen.findByText('Teresa')).toBeInTheDocument();
     expect(requests[0]).toBe('?status=open&page=1');
 
-    await user.click(screen.getByRole('button', { name: 'Sin asignar' }));
+    await user.click(screen.getByRole('button', { name: /^Sin asignar/ }));
 
+    // Sin ver todos los tickets, «Sin asignar» se limita a los grupos propios.
     await waitFor(() => {
-      expect(requests.at(-1)).toBe('?assignee=none&status=open&page=1');
+      expect(requests.at(-1)).toBe('?assignee=none&groups=mine&status=open&page=1');
     });
-    expect(screen.getByRole('button', { name: 'Sin asignar' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^Sin asignar/ })).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
@@ -123,7 +131,7 @@ describe('Alta de tickets', () => {
     mockSession('user');
     let sent: unknown = null;
     server.use(
-      http.get('/api/v1/tickets/catalog', () => HttpResponse.json({ data: { ...catalog, groups: [] } })),
+      http.get('/api/v1/tickets/catalog', () => HttpResponse.json({ data: { ...catalog, priorities: catalog.priorities.map(({ code, name }) => ({ code, name })), groups: [], matrix: null } })),
       http.post('/api/v1/tickets', async ({ request }) => {
         sent = await request.json();
         return HttpResponse.json({ data: makeTicket({ id: 77, title: 'No funciona el escáner' }) }, { status: 201 });
@@ -136,6 +144,7 @@ describe('Alta de tickets', () => {
     await user.click(await screen.findByRole('button', { name: 'Abrir ticket' }));
     expect(await screen.findAllByText('Este campo es obligatorio.')).toHaveLength(3);
     expect(screen.queryByText('Opciones del soporte')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Impacto/)).not.toBeInTheDocument();
 
     await user.click(screen.getByLabelText(/Solicitud/));
     await user.selectOptions(screen.getByLabelText('Categoría'), '3');
@@ -169,7 +178,10 @@ describe('Alta de tickets', () => {
     await user.type(screen.getByLabelText('Descripción'), 'Se cayó al suelo.');
     await user.type(screen.getByLabelText('Buscar solicitante'), 'Uli');
     await user.click(await screen.findByRole('button', { name: /Ulises Usuario/ }));
-    await user.selectOptions(screen.getByLabelText(/Prioridad/), 'P2');
+    // La prioridad no se elige: se calcula con la matriz (impacto alto × urgencia media = Alta).
+    expect(screen.getByText('Prioridad resultante').nextElementSibling).toHaveTextContent('Media');
+    await user.selectOptions(screen.getByLabelText(/Impacto/), 'high');
+    expect(screen.getByText('Prioridad resultante').nextElementSibling).toHaveTextContent('Alta');
     await user.selectOptions(screen.getByLabelText(/Grupo/), '10');
     await user.selectOptions(await screen.findByLabelText(/Responsable/), '1');
     await user.click(screen.getByRole('button', { name: 'Abrir ticket' }));
@@ -181,7 +193,8 @@ describe('Alta de tickets', () => {
         description: 'Se cayó al suelo.',
         categoryId: 3,
         requesterId: 9,
-        priority: 'P2',
+        impact: 'high',
+        urgency: 'medium',
         groupId: 10,
         assigneeId: 1,
       });
@@ -403,5 +416,99 @@ describe('Categorías', () => {
     renderApp('/categorias');
 
     expect(await screen.findByRole('heading', { name: 'Acceso denegado' })).toBeInTheDocument();
+  });
+});
+
+describe('SLA y bandejas', () => {
+  it('las bandejas muestran sus contadores y filtran por SLA', async () => {
+    mockSession('supervisor');
+    const requests: string[] = [];
+    server.use(
+      http.get('/api/v1/tickets/queues', () => HttpResponse.json({ data: { mine: 2, unassigned: 5, atRisk: 1, breached: 3 } })),
+      http.get('/api/v1/tickets', ({ request }) => {
+        requests.push(new URL(request.url).search);
+        return listResponse([
+          makeSummary({
+            sla: {
+              state: 'breached',
+              response: { dueAt: '2026-12-21T13:00:00Z', state: 'breached', respondedAt: null },
+              resolution: { dueAt: '2026-12-22T09:00:00Z', state: 'on_track', pausedSince: null },
+              targets: { responseMinutes: 240, resolutionMinutes: 1440 },
+            },
+          }),
+        ]);
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp('/tickets');
+
+    const breached = await screen.findByRole('button', { name: /^SLA incumplido\W+3 tickets$/ });
+    expect(screen.getByRole('button', { name: /^Asignados a mí\W+2 tickets$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^SLA en riesgo\W+1 ticket$/ })).toBeInTheDocument();
+    expect(await screen.findByText('Incumplido')).toBeInTheDocument();
+
+    await user.click(breached);
+    await waitFor(() => {
+      expect(requests.at(-1)).toBe('?sla=breached&status=open&page=1');
+    });
+
+    // Quien ve todos los tickets no limita «Sin asignar» a sus grupos.
+    await user.click(screen.getByRole('button', { name: /^Sin asignar/ }));
+    await waitFor(() => {
+      expect(requests.at(-1)).toBe('?assignee=none&status=open&page=1');
+    });
+
+    await user.selectOptions(screen.getByLabelText('Orden'), 'due');
+    await waitFor(() => {
+      expect(requests.at(-1)).toBe('?assignee=none&status=open&sort=due&page=1');
+    });
+  });
+
+  it('la ficha muestra al soporte el seguimiento SLA y permite cambiar impacto y urgencia', async () => {
+    mockSession('technician');
+    const staffAllowed = { edit: true, classify: true, changeGroup: false, statuses: [], comment: true, internalNotes: true, upload: true };
+    serveTicket(
+      makeTicket({
+        allowed: staffAllowed,
+        sla: {
+          state: 'paused',
+          response: { dueAt: '2026-12-21T13:00:00Z', state: 'met', respondedAt: '2026-12-21T09:30:00Z' },
+          resolution: { dueAt: '2026-12-22T09:00:00Z', state: 'paused', pausedSince: '2026-12-21T10:00:00Z' },
+          targets: { responseMinutes: 240, resolutionMinutes: 1440 },
+        },
+      }),
+    );
+    const patches: unknown[] = [];
+    server.use(
+      http.get('/api/v1/tickets/catalog', () => HttpResponse.json({ data: catalog })),
+      http.get('/api/v1/tickets/assignees', () => HttpResponse.json({ data: [] })),
+      http.patch('/api/v1/tickets/42', async ({ request }) => {
+        patches.push(await request.json());
+        return HttpResponse.json({ data: makeTicket({ allowed: staffAllowed, impact: 'high', priority: { code: 'P2', name: 'Alta' } }) });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp('/tickets/42');
+
+    const panel = await screen.findByRole('region', { name: 'SLA' });
+    expect(within(panel).getByText('Primera respuesta')).toBeInTheDocument();
+    expect(within(panel).getAllByText('En pausa').length).toBeGreaterThan(0);
+    expect(within(panel).getByText('Cumplido')).toBeInTheDocument();
+    expect(within(panel).getByText(/Objetivo: respuesta en 4 h y resolución en 1 día/)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Impacto'), 'high');
+    await waitFor(() => {
+      expect(patches).toEqual([{ impact: 'high' }]);
+    });
+  });
+
+  it('el solicitante no ve el SLA ni las bandejas', async () => {
+    mockSession('user');
+    serveTicket(makeTicket());
+    renderApp('/tickets/42');
+
+    expect(await screen.findByRole('heading', { name: 'La impresora no imprime' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'SLA' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Impacto')).not.toBeInTheDocument();
   });
 });

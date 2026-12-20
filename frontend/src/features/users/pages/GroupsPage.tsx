@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import { ApiError } from '@/api/client';
 import { Button } from '@/components/ui/Button';
-import { TextField } from '@/components/ui/fields';
+import { Checkbox, TextField } from '@/components/ui/fields';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Alert, Card, PageHeader, Spinner } from '@/components/ui/layout';
 import { es } from '@/i18n/es';
 
@@ -14,7 +15,10 @@ type Message = { tone: 'success' | 'error'; text: string } | null;
 interface GroupValues {
   name: string;
   description: string;
+  autoAssign: boolean;
 }
+
+const EMPTY: GroupValues = { name: '', description: '', autoAssign: false };
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) {
@@ -26,10 +30,12 @@ function errorText(error: unknown): string {
 
 function toInput(values: GroupValues) {
   const description = values.description.trim();
-  return { name: values.name.trim(), description: description === '' ? null : description };
+  return { name: values.name.trim(), description: description === '' ? null : description, autoAssign: values.autoAssign };
 }
 
 function GroupFields({ values, onChange, autoFocus = false }: { values: GroupValues; onChange: (values: GroupValues) => void; autoFocus?: boolean }) {
+  const hintId = useId();
+
   return (
     <div className="grid flex-1 gap-3 sm:grid-cols-2">
       <TextField
@@ -50,6 +56,19 @@ function GroupFields({ values, onChange, autoFocus = false }: { values: GroupVal
           onChange({ ...values, description: event.target.value });
         }}
       />
+      <div className="sm:col-span-2">
+        <Checkbox
+          label={es.groups.autoAssign}
+          checked={values.autoAssign}
+          aria-describedby={hintId}
+          onChange={(event) => {
+            onChange({ ...values, autoAssign: event.target.checked });
+          }}
+        />
+        <p id={hintId} className="mt-1 ml-6 text-sm text-slate-500">
+          {es.groups.autoAssignHint}
+        </p>
+      </div>
     </div>
   );
 }
@@ -58,7 +77,7 @@ export function GroupsPage() {
   const queryClient = useQueryClient();
   const { data, isPending, isError } = useSupportGroups();
   const [message, setMessage] = useState<Message>(null);
-  const [draft, setDraft] = useState<GroupValues>({ name: '', description: '' });
+  const [draft, setDraft] = useState<GroupValues>(EMPTY);
   const [creating, setCreating] = useState(false);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['support-groups'] });
@@ -69,7 +88,7 @@ export function GroupsPage() {
     setMessage(null);
     try {
       await groupsApi.create(toInput(draft));
-      setDraft({ name: '', description: '' });
+      setDraft(EMPTY);
       setMessage({ tone: 'success', text: es.groups.created });
       await refresh();
     } catch (e) {
@@ -119,7 +138,7 @@ interface RowProps {
 }
 
 function GroupRow({ group, onChange, onMessage }: RowProps) {
-  const initial = { name: group.name, description: group.description ?? '' };
+  const initial = { name: group.name, description: group.description ?? '', autoAssign: group.autoAssign };
   const [editing, setEditing] = useState(false);
   const [values, setValues] = useState<GroupValues>(initial);
   const [busy, setBusy] = useState(false);
@@ -172,7 +191,10 @@ function GroupRow({ group, onChange, onMessage }: RowProps) {
   return (
     <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
-        <p className="font-medium text-slate-900">{group.name}</p>
+        <p className="flex flex-wrap items-center gap-2 font-medium text-slate-900">
+          {group.name}
+          {group.autoAssign && <StatusBadge tone="info">{es.groups.autoAssignBadge}</StatusBadge>}
+        </p>
         {group.description && <p className="text-sm text-slate-600">{group.description}</p>}
         <p className="text-sm text-slate-500">
           {es.groups.members}: {group.memberCount}

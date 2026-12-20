@@ -38,6 +38,15 @@ export function applyServerErrors<T extends FieldValues>(
   return assigned ? null : error.message;
 }
 
+/** Duración legible: «15 min», «4 h», «1 h 30 min», «3 días». */
+export function formatMinutes(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  if (minutes % 1440 === 0) return minutes === 1440 ? '1 día' : `${minutes / 1440} días`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
 export function formatDateTime(iso: string | null): string | null {
   if (!iso) return null;
   return new Intl.DateTimeFormat('es-ES', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(iso));

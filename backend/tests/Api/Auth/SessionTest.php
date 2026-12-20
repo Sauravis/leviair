@@ -26,7 +26,7 @@ final class SessionTest extends ApiTestCase
 
         self::assertSame($login, $data['user']);
         self::assertIsArray($data['user']);
-        self::assertSame(['categories.manage', 'departments.manage', 'groups.manage', 'tickets.create', 'tickets.handle', 'tickets.view_all', 'users.manage', 'users.view'], $data['user']['permissions']);
+        self::assertSame(['categories.manage', 'departments.manage', 'groups.manage', 'sla.manage', 'tickets.create', 'tickets.handle', 'tickets.view_all', 'users.manage', 'users.view'], $data['user']['permissions']);
         self::assertIsString($data['csrfToken']);
     }
 

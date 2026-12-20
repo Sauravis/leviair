@@ -79,5 +79,5 @@ Las acciones sensibles (inicio y cierre de sesión, cambios de usuarios, contras
 ## Consecuencias
 
 - Cada petición autenticada hace una consulta por clave primaria a `users` (se acepta a cambio de la revocación inmediata) y cada inicio de sesión unas pocas consultas a `login_attempts`.
-- `login_attempts` y `password_resets` crecen con el tiempo. La limpieza periódica se programará con el worker (fase 3).
+- `login_attempts` y `password_resets` crecen con el tiempo. La limpieza periódica la hace el worker desde la fase 3 ([ADR 0007](0007-cola-worker-y-sla.md)).
 - La SPA debe pedir `/auth/me` al cargar para recuperar el token CSRF, porque no persiste en el almacenamiento del navegador.
