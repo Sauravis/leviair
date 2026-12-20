@@ -2,7 +2,7 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El proyecto sigue [SemVer](https://semver.org/lang/es/).
 
-## [0.3.0] - Sin publicar · Fase 2 (Tickets y portal)
+## [0.3.0] - 2026-12-20 · Fase 2 (Tickets y portal)
 
 ### Añadido
 - Tickets de dos tipos, incidencias (`INC-000042`) y solicitudes (`SOL-000042`), con título, descripción, categoría, prioridad, grupo, responsable y solicitante. El código se calcula a partir del tipo y el id.
