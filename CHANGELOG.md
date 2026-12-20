@@ -2,7 +2,7 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El proyecto sigue [SemVer](https://semver.org/lang/es/).
 
-## [0.4.0] - Sin publicar · Fase 3 (SLA y automatizaciones)
+## [0.4.0] - 2026-12-20 · Fase 3 (SLA y automatizaciones)
 
 ### Añadido
 - **Matriz de prioridad** (ITIL): la prioridad se calcula a partir del impacto y la urgencia (alto/medio/bajo). Los tickets guardan `impact` y `urgency`; el soporte los valora y el portal usa medio × medio (P3).

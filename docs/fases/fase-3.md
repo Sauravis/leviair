@@ -1,7 +1,7 @@
 # Fase 3 · SLA y automatizaciones
 
 - **Versión:** 0.4.0
-- **Estado:** en revisión (PR hacia `main`, sin integrar ni etiquetar).
+- **Estado:** completada. [PR #6](https://github.com/Sauravis/leviair/pull/6) integrada en `main` y etiqueta `v0.4.0`.
 - **Decisiones:** [ADR 0007](../adr/0007-cola-worker-y-sla.md).
 
 ## Alcance
