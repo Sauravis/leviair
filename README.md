@@ -3,8 +3,7 @@
 Plataforma ITSM (IT Service Management) para la gestión de incidencias, activos informáticos y soporte técnico: portal de autoservicio para los empleados, bandejas de trabajo con SLA para el equipo de soporte y automatizaciones que se ejecutan en segundo plano.
 
 > **Estado del proyecto:**
-> - Fases 0 a 3 publicadas (`v0.4.0`).
-> - **Fase 4 (inventario de activos) en revisión.**
+> - Fases 0 a 4 publicadas (`v0.5.0`), la última con el inventario de activos.
 > - El visor de auditoría, los informes y el despliegue de producción llegarán en las fases siguientes.
 >
 > Consulta el [plan por fases](docs/fases/README.md).

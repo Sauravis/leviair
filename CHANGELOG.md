@@ -2,7 +2,7 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El proyecto sigue [SemVer](https://semver.org/lang/es/).
 
-## [0.5.0] - Sin publicar · Fase 4 (Inventario de activos)
+## [0.5.0] - 2026-12-20 · Fase 4 (Inventario de activos)
 
 ### Añadido
 - **Inventario de activos** (`/activos`): alta, edición y retirada de equipos con código de inventario y número de serie únicos (sin distinguir mayúsculas ni acentos), tipo, categoría, fabricante, modelo, ubicación, compra (fecha, proveedor, coste), fin de garantía y notas. Búsqueda, filtros por estado, tipo, categoría, ubicación y responsable, orden por código, actividad o garantía, y paginación.

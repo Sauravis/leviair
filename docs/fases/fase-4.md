@@ -1,7 +1,7 @@
 # Fase 4 · Inventario de activos
 
 - **Versión:** 0.5.0
-- **Estado:** en revisión (rama `feature/fase-4-inventario-activos`, pendiente de integrar en `main`).
+- **Estado:** completada. [PR #7](https://github.com/Sauravis/leviair/pull/7) integrada en `main` y etiqueta `v0.5.0`.
 - **Decisiones:** [ADR 0008](../adr/0008-inventario-de-activos.md).
 
 ## Alcance
