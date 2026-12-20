@@ -10,34 +10,44 @@ use Slim\App;
 use Slim\Factory\AppFactory;
 
 /**
- * Construye la aplicación Slim. Lo usan public/index.php y las pruebas de API.
+ * Construye el contenedor y la aplicación Slim. Lo usan public/index.php,
+ * bin/console y las pruebas de API.
  */
 final class Kernel
 {
     /**
-     * @param array<string, mixed> $overrides definiciones del contenedor que reemplazan a las por defecto (pruebas)
-     *
-     * @return App<Container>
+     * @param array<string, mixed> $overrides definiciones que reemplazan a las por defecto (pruebas)
      */
-    public static function create(array $overrides = []): App
+    public static function container(array $overrides = []): Container
     {
-        $configDir = dirname(__DIR__) . '/config';
-
         $builder = new ContainerBuilder();
         $builder->useAutowiring(true);
-        $builder->addDefinitions(require $configDir . '/container.php');
+        $builder->addDefinitions(require self::configDir() . '/container.php');
 
         if ($overrides !== []) {
             $builder->addDefinitions($overrides);
         }
 
-        $container = $builder->build();
+        return $builder->build();
+    }
 
-        $app = AppFactory::createFromContainer($container);
+    /**
+     * @param array<string, mixed> $overrides
+     *
+     * @return App<Container>
+     */
+    public static function create(array $overrides = []): App
+    {
+        $app = AppFactory::createFromContainer(self::container($overrides));
 
-        (require $configDir . '/middleware.php')($app);
-        (require $configDir . '/routes.php')($app);
+        (require self::configDir() . '/middleware.php')($app);
+        (require self::configDir() . '/routes.php')($app);
 
         return $app;
+    }
+
+    private static function configDir(): string
+    {
+        return dirname(__DIR__) . '/config';
     }
 }

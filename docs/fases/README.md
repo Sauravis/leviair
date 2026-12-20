@@ -10,8 +10,8 @@ Una fase solo se cierra si cumple la **definición de terminado**:
 
 | Fase | Alcance | Estado |
 |---|---|---|
-| [0 · Base](fase-0.md) | Docker, esqueletos, pruebas, CI y documentación | ✅ Completada: CI en verde, pendiente de merge y etiqueta |
-| 1 · Autenticación y usuarios | Sesiones, CSRF, roles y permisos, usuarios, departamentos, grupos y Playwright | Pendiente |
+| [0 · Base](fase-0.md) | Docker, esqueletos, pruebas, CI y documentación | ✅ Completada (`v0.1.0`) |
+| [1 · Autenticación y usuarios](fase-1.md) | Sesiones, CSRF, roles y permisos, usuarios, departamentos, grupos y Playwright | 🔍 En revisión (PR hacia `main`) |
 | 2 · Tickets y portal | Portal de autoservicio, tickets, estados, comentarios, adjuntos e historial | Pendiente |
 | 3 · Asignación y SLA | Bandejas, asignación, matriz de prioridad, SLA, worker y notificaciones | Pendiente |
 | 4 · Activos | Inventario, asignaciones y vínculo con tickets | Pendiente |

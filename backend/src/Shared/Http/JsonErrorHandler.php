@@ -31,6 +31,21 @@ final readonly class JsonErrorHandler
         bool $logErrors,
         bool $logErrorDetails,
     ): ResponseInterface {
+        if ($exception instanceof ApiException) {
+            $response = JsonResponder::error(
+                $this->responseFactory->createResponse(),
+                $exception->status,
+                $exception->errorCode,
+                $exception->getMessage(),
+                $exception->details,
+            );
+            foreach ($exception->headers as $name => $value) {
+                $response = $response->withHeader($name, $value);
+            }
+
+            return $response;
+        }
+
         [$status, $code, $message] = match (true) {
             $exception instanceof HttpNotFoundException => [404, 'not_found', 'Recurso no encontrado.'],
             $exception instanceof HttpMethodNotAllowedException => [405, 'method_not_allowed', 'Método no permitido.'],

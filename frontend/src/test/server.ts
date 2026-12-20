@@ -1,17 +1,61 @@
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
+import type { SessionUser } from '@/features/auth/api';
 import type { Health } from '@/features/system/api/health';
+import { Permission, type RoleCode } from '@/lib/permissions';
 
 export const healthyResponse: Health = {
   status: 'ok',
   service: 'LEVIAIR',
-  version: '0.1.0',
+  version: '0.2.0',
   checks: { database: 'ok' },
   time: '2026-12-20T10:00:00+00:00',
 };
 
-/** Manejadores por defecto: la API responde correctamente. */
-export const handlers = [http.get('/api/v1/health', () => HttpResponse.json({ data: healthyResponse }))];
+export const CSRF_TOKEN = 'a'.repeat(64);
+
+/** Permisos de cada rol, como los define la migración de control de acceso. */
+const ROLE_PERMISSIONS: Record<RoleCode, string[]> = {
+  user: [],
+  technician: [],
+  supervisor: [Permission.UsersView],
+  admin: [Permission.UsersView, Permission.UsersManage, Permission.DepartmentsManage, Permission.GroupsManage],
+};
+
+const ROLE_NAMES: Record<RoleCode, string> = {
+  user: 'Usuario',
+  technician: 'Técnico',
+  supervisor: 'Supervisor',
+  admin: 'Administrador',
+};
+
+export function sessionUser(role: RoleCode, overrides: Partial<SessionUser> = {}): SessionUser {
+  return {
+    id: 1,
+    name: `Persona ${ROLE_NAMES[role]}`,
+    email: `${role}@leviair.local`,
+    role: { code: role, name: ROLE_NAMES[role] },
+    permissions: ROLE_PERMISSIONS[role],
+    ...overrides,
+  };
+}
+
+export function unauthenticated() {
+  return HttpResponse.json({ error: { code: 'unauthenticated', message: 'Debes iniciar sesión.' } }, { status: 401 });
+}
+
+/** Simula una sesión abierta con el rol indicado. */
+export function mockSession(role: RoleCode, overrides: Partial<SessionUser> = {}): SessionUser {
+  const user = sessionUser(role, overrides);
+  server.use(http.get('/api/v1/auth/me', () => HttpResponse.json({ data: { user, csrfToken: CSRF_TOKEN } })));
+  return user;
+}
+
+/** Manejadores por defecto: sin sesión y la API sana. */
+export const handlers = [
+  http.get('/api/v1/health', () => HttpResponse.json({ data: healthyResponse })),
+  http.get('/api/v1/auth/me', () => unauthenticated()),
+];
 
 export const server = setupServer(...handlers);

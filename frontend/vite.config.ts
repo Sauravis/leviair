@@ -13,6 +13,14 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Las dependencias cambian menos que el código de la app: chunk aparte, mejor caché.
+        manualChunks: (id) => (id.includes('node_modules') ? 'vendor' : undefined),
+      },
+    },
+  },
   server: {
     // En Docker la app se sirve detrás de Nginx (mismo origen que la API).
     hmr: hmrClientPort ? { clientPort: hmrClientPort } : undefined,

@@ -1,6 +1,6 @@
 # ADR 0002 · Autenticación con sesiones PHP en lugar de JWT
 
-- **Estado:** aceptada (la configuración queda preparada en la fase 0; la implementación llega en la fase 1)
+- **Estado:** aceptada e implementada en la fase 1 (detalles en [ADR 0005](0005-seguridad-de-autenticacion-y-autorizacion.md))
 - **Fecha:** 2026-12-20
 
 ## Contexto
@@ -35,19 +35,19 @@ Sesiones PHP de servidor con una cookie `HttpOnly`, `Secure` (en producción) y 
 - No se configuran `session.sid_length` ni `sid_bits_per_character`, porque están obsoletos en PHP 8.4. Los valores por defecto dan 128 bits de entropía.
 - Cuando se incorpore Redis bastará con cambiar `session.save_handler` y `save_path`, sin tocar el código.
 
-### Comprobación de `session_version` en cada petición (fase 1)
+### Comprobación de `session_version` en cada petición
 
-1. La tabla `users` tendrá la columna `session_version INT UNSIGNED NOT NULL DEFAULT 1`.
-2. En el login: `session_regenerate_id(true)` y se guardan en la sesión `user_id`, `session_version`, `created_at`, `last_activity_at` y `csrf_token`.
-3. **En cada petición autenticada**, el middleware `AuthenticateSession`:
+1. La tabla `users` tiene la columna `session_version INT UNSIGNED NOT NULL DEFAULT 1`.
+2. En el login se crea una sesión con identificador nuevo y se guardan en la sesión `user_id`, `session_version`, `created_at`, `last_activity_at` y `csrf_token`.
+3. **En cada petición autenticada**, el middleware `AuthenticateMiddleware`:
    - comprueba la caducidad absoluta (`created_at`) y la de inactividad (`last_activity_at`);
    - lee `users.session_version` y `is_active` de la base de datos (una consulta por clave primaria, sin caché);
    - si la versión no coincide o el usuario está inactivo, destruye la sesión y responde `401`;
    - actualiza `last_activity_at`.
-4. Se incrementa `session_version` al cambiar o restablecer la contraseña, al desactivar el usuario y al usar «cerrar todas las sesiones». Así se invalidan todas sus sesiones abiertas sin necesidad de Redis.
-5. Habrá pruebas de API para estos casos: sesión revocada tras cambiar la contraseña, usuario desactivado y caducidad por inactividad.
+4. Se incrementa `session_version` al cambiar o restablecer la contraseña, al cambiar el rol, al desactivar el usuario, cuando un administrador fija la contraseña y al usar «cerrar todas las sesiones». Así se invalidan todas sus sesiones abiertas sin necesidad de Redis.
+5. Hay pruebas de API para estos casos: sesión revocada tras cambiar la contraseña, usuario desactivado y caducidad por inactividad.
 
-### CSRF (fase 1)
+### CSRF
 
 Token sincronizador guardado en la sesión, que se entrega en `GET /api/v1/auth/me` y se exige en la cabecera `X-CSRF-Token` para POST, PUT, PATCH y DELETE (comparado con `hash_equals`).
 

@@ -1,16 +1,67 @@
 import { createBrowserRouter, type RouteObject } from 'react-router';
 
+import { GuestOnly, RequireAuth, RequirePermission } from '@/features/auth/components/guards';
+import { SessionWatcher } from '@/features/auth/components/SessionWatcher';
+import { AccountPage } from '@/features/auth/pages/AccountPage';
+import { ForgotPasswordPage } from '@/features/auth/pages/ForgotPasswordPage';
+import { LoginPage } from '@/features/auth/pages/LoginPage';
+import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
 import { HomePage } from '@/features/system/pages/HomePage';
+import { DepartmentsPage } from '@/features/users/pages/DepartmentsPage';
+import { GroupsPage } from '@/features/users/pages/GroupsPage';
+import { UserCreatePage } from '@/features/users/pages/UserCreatePage';
+import { UserDetailPage } from '@/features/users/pages/UserDetailPage';
+import { UsersListPage } from '@/features/users/pages/UsersListPage';
+import { Permission } from '@/lib/permissions';
 
 import { AppLayout } from './layouts/AppLayout';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 export const routes: RouteObject[] = [
   {
-    element: <AppLayout />,
+    element: <SessionWatcher />,
     children: [
-      { index: true, element: <HomePage /> },
-      { path: '*', element: <NotFoundPage /> },
+      {
+        element: <GuestOnly />,
+        children: [
+          { path: 'login', element: <LoginPage /> },
+          { path: 'recuperar-contrasena', element: <ForgotPasswordPage /> },
+          { path: 'restablecer-contrasena', element: <ResetPasswordPage /> },
+        ],
+      },
+      {
+        element: <RequireAuth />,
+        children: [
+          {
+            element: <AppLayout />,
+            children: [
+              { index: true, element: <HomePage /> },
+              { path: 'cuenta', element: <AccountPage /> },
+              {
+                path: 'usuarios',
+                element: <RequirePermission anyOf={[Permission.UsersView]} />,
+                children: [
+                  { index: true, element: <UsersListPage /> },
+                  { path: ':id', element: <UserDetailPage /> },
+                  {
+                    element: <RequirePermission anyOf={[Permission.UsersManage]} />,
+                    children: [{ path: 'nuevo', element: <UserCreatePage /> }],
+                  },
+                ],
+              },
+              {
+                element: <RequirePermission anyOf={[Permission.DepartmentsManage]} />,
+                children: [{ path: 'departamentos', element: <DepartmentsPage /> }],
+              },
+              {
+                element: <RequirePermission anyOf={[Permission.GroupsManage]} />,
+                children: [{ path: 'grupos', element: <GroupsPage /> }],
+              },
+              { path: '*', element: <NotFoundPage /> },
+            ],
+          },
+        ],
+      },
     ],
   },
 ];

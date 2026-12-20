@@ -1,7 +1,7 @@
 # Fase 0 · Base
 
 - **Versión:** 0.1.0
-- **Estado:** completada. CI de GitHub Actions en verde en la [PR #1](https://github.com/Sauravis/leviair/pull/1). Pendiente de revisión, merge y etiqueta `v0.1.0`.
+- **Estado:** completada. [PR #1](https://github.com/Sauravis/leviair/pull/1) integrada en `main` y etiqueta `v0.1.0`.
 
 ## Alcance
 

@@ -1,24 +1,27 @@
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
 
+import { useAuth, useLogout } from '@/features/auth/api';
 import { es } from '@/i18n/es';
 
+import { visibleNavItems } from '../navigation';
+
 /**
- * Layout base responsive: barra lateral en escritorio y menú desplegable en móvil.
- * Los elementos de navegación por rol se añaden en la fase 1.
+ * Layout de la zona autenticada: barra lateral en escritorio y menú desplegable en móvil.
+ * La navegación se filtra por permisos (la API vuelve a comprobarlos en cada petición).
  */
 export function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
-
-  const navItems = [{ to: '/', label: es.nav.home }];
+  const { user, can } = useAuth();
+  const logout = useLogout();
 
   const navigation = (
-    <nav aria-label="Principal" className="space-y-1">
-      {navItems.map((item) => (
+    <nav aria-label={es.nav.main} className="space-y-1">
+      {visibleNavItems(can).map((item) => (
         <NavLink
           key={item.to}
           to={item.to}
-          end
+          end={item.to === '/'}
           onClick={() => {
             setMenuOpen(false);
           }}
@@ -34,11 +37,31 @@ export function AppLayout() {
     </nav>
   );
 
+  const userBox = user && (
+    <div className="space-y-3 border-t border-slate-200 pt-4">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium text-slate-900">{user.name}</p>
+        <p className="truncate text-xs text-slate-500">{user.role.name}</p>
+      </div>
+      <button
+        type="button"
+        disabled={logout.isPending}
+        onClick={() => {
+          logout.mutate();
+        }}
+        className="w-full rounded-md px-3 py-2 text-left text-sm font-medium text-slate-700 ring-1 ring-slate-300 ring-inset hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-blue-600 disabled:text-slate-400"
+      >
+        {es.nav.logout}
+      </button>
+    </div>
+  );
+
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[16rem_1fr]">
-      <aside className="hidden border-r border-slate-200 bg-white px-4 py-6 lg:block">
+      <aside className="hidden border-r border-slate-200 bg-white px-4 py-6 lg:flex lg:flex-col">
         <Brand />
-        <div className="mt-8">{navigation}</div>
+        <div className="mt-8 flex-1">{navigation}</div>
+        {userBox}
       </aside>
 
       <div className="flex min-h-dvh flex-col">
@@ -61,8 +84,9 @@ export function AppLayout() {
         </header>
 
         {menuOpen && (
-          <div id="mobile-menu" className="border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
+          <div id="mobile-menu" className="space-y-4 border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
             {navigation}
+            {userBox}
           </div>
         )}
 
