@@ -42,8 +42,10 @@ final class TicketLifecycleTest extends TicketApiTestCase
 
         // La técnica del grupo se lo asigna y lo empieza.
         $this->as($this->technician);
-        $assigned = $this->data($this->patchTicket($id, ['assigneeId' => $this->technician, 'priority' => 'P2']));
+        $assigned = $this->data($this->patchTicket($id, ['assigneeId' => $this->technician, 'impact' => 'high']));
         self::assertSame('assigned', $assigned['status']);
+        // Impacto alto × urgencia media = P2 (matriz de prioridad).
+        self::assertSame(['code' => 'P2', 'name' => 'Alta'], $assigned['priority']);
         self::assertSame(['in_progress', 'pending', 'resolved'], self::allowed($assigned)['statuses']);
 
         self::assertSame('in_progress', $this->data($this->changeStatus($id, 'in_progress'))['status']);
@@ -58,11 +60,12 @@ final class TicketLifecycleTest extends TicketApiTestCase
         $seenByUser = $this->ticket($id);
         self::assertNotContains('comment:Parece la fuente de alimentación.', self::activityKinds($seenByUser));
         self::assertContains('comment:¿Puedes probar con otro cargador?', self::activityKinds($seenByUser));
-        $this->request('POST', "/api/v1/tickets/{$id}/comments", ['body' => 'Con otro cargador funciona.']);
+        // Su respuesta devuelve el ticket a En curso automáticamente.
+        $replied = $this->data($this->request('POST', "/api/v1/tickets/{$id}/comments", ['body' => 'Con otro cargador funciona.']));
+        self::assertSame('in_progress', $replied['status']);
 
         // La técnica lo resuelve explicando la solución.
         $this->as($this->technician);
-        $this->changeStatus($id, 'in_progress');
         $this->assertFieldError($this->changeStatus($id, 'resolved'), 'comment');
         $resolved = $this->data($this->changeStatus($id, 'resolved', 'Sustituido el cargador averiado.'));
         self::assertSame('resolved', $resolved['status']);
@@ -78,7 +81,7 @@ final class TicketLifecycleTest extends TicketApiTestCase
 
         // Historial completo, en orden.
         self::assertSame(
-            ['created', 'priority', 'assignee', 'status', 'status', 'status', 'status', 'status', 'status'],
+            ['created', 'impact', 'priority', 'assignee', 'status', 'status', 'status', 'status', 'status', 'status'],
             array_column($this->history($id), 'field'),
         );
         self::assertSame(['assigned', 'in_progress', 'pending', 'in_progress', 'resolved', 'closed'], array_values(array_filter(
@@ -98,7 +101,7 @@ final class TicketLifecycleTest extends TicketApiTestCase
         $this->assertError($this->changeStatus($id, 'reopened', 'Vuelve a fallar'), 409, 'ticket_closed');
 
         $this->as($this->supervisor);
-        $this->assertError($this->patchTicket($id, ['priority' => 'P1']), 409, 'ticket_closed');
+        $this->assertError($this->patchTicket($id, ['impact' => 'high']), 409, 'ticket_closed');
     }
 
     #[Test]
@@ -198,9 +201,13 @@ final class TicketLifecycleTest extends TicketApiTestCase
         $ticket = $this->openTicket([
             'type' => 'request',
             'requesterId' => $this->user,
-            'priority' => 'P2',
+            'impact' => 'medium',
+            'urgency' => 'high',
             'assigneeId' => $this->technician,
         ]);
+
+        self::assertSame(['code' => 'P2', 'name' => 'Alta'], $ticket['priority']);
+        self::assertSame(['medium', 'high'], [$ticket['impact'], $ticket['urgency']]);
 
         self::assertIsInt($ticket['id']);
         self::assertSame(sprintf('SOL-%06d', $ticket['id']), $ticket['code']);
@@ -221,7 +228,7 @@ final class TicketLifecycleTest extends TicketApiTestCase
         $id = $this->ticketOpenedBy($this->user);
         $this->as($this->technician);
 
-        $this->patchTicket($id, ['priority' => 'P3', 'title' => 'El portátil no enciende']);
+        $this->patchTicket($id, ['impact' => 'medium', 'urgency' => 'medium', 'title' => 'El portátil no enciende']);
 
         self::assertSame(['created'], array_column($this->history($id), 'field'));
         self::assertCount(0, $this->auditEntries('ticket.updated'));

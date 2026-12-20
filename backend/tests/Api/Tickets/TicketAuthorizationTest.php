@@ -74,12 +74,14 @@ final class TicketAuthorizationTest extends TicketApiTestCase
             'title' => 'Quiero prioridad',
             'description' => 'Urgente',
             'categoryId' => $this->category,
-            'priority' => 'P1',
+            'impact' => 'high',
+            'urgency' => 'high',
             'assigneeId' => $this->technician,
             'requesterId' => $this->otherUser,
         ]);
 
-        $this->assertFieldError($response, 'priority');
+        $this->assertFieldError($response, 'impact');
+        $this->assertFieldError($response, 'urgency');
         $this->assertFieldError($response, 'assigneeId');
         $this->assertFieldError($response, 'requesterId');
     }
@@ -89,7 +91,8 @@ final class TicketAuthorizationTest extends TicketApiTestCase
     {
         $id = $this->ticketOpenedBy($this->user);
 
-        $this->assertError($this->patchTicket($id, ['priority' => 'P1']), 403, 'forbidden');
+        $this->assertError($this->patchTicket($id, ['impact' => 'high']), 403, 'forbidden');
+        $this->assertError($this->patchTicket($id, ['urgency' => 'high']), 403, 'forbidden');
         $this->assertError($this->patchTicket($id, ['assigneeId' => $this->technician]), 403, 'forbidden');
         $this->assertError($this->patchTicket($id, ['groupId' => $this->groupN2]), 403, 'forbidden');
         $this->assertError($this->changeStatus($id, 'resolved', 'Ya está'), 409, 'invalid_transition');

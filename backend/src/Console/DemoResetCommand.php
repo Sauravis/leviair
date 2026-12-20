@@ -35,7 +35,7 @@ final class DemoResetCommand extends Command
 
     /** Tablas que se vacían, en orden compatible con las claves foráneas. */
     private const array TABLES = [
-        'ticket_history', 'ticket_attachments', 'ticket_comments', 'tickets', 'ticket_categories',
+        'notifications', 'jobs', 'ticket_history', 'ticket_attachments', 'ticket_comments', 'tickets', 'ticket_categories',
         'support_group_user', 'password_resets', 'login_attempts', 'audit_logs', 'users', 'support_groups', 'departments',
     ];
 
@@ -81,9 +81,9 @@ final class DemoResetCommand extends Command
         $systems = $this->departments->insert('Sistemas', $now);
         $finance = $this->departments->insert('Administración y Finanzas', $now);
         $this->departments->insert('Recursos Humanos', $now);
-        $n1 = $this->groups->insert('Soporte N1', 'Primer nivel: atención y resolución inicial', $now);
-        $n2 = $this->groups->insert('Soporte N2', 'Segundo nivel: incidencias complejas', $now);
-        $network = $this->groups->insert('Redes y Comunicaciones', null, $now);
+        $n1 = $this->groups->insert('Soporte N1', 'Primer nivel: atención y resolución inicial', false, $now);
+        $n2 = $this->groups->insert('Soporte N2', 'Segundo nivel: incidencias complejas', false, $now);
+        $network = $this->groups->insert('Redes y Comunicaciones', 'Red, wifi y telefonía. Reparto automático entre sus miembros', true, $now);
 
         $categories = [
             'hardware' => $this->categories->insert('Hardware', 'Equipos, periféricos e impresoras', $n1, true, $now),
@@ -151,10 +151,10 @@ final class DemoResetCommand extends Command
             'description' => 'Necesito permisos de lectura y escritura para preparar el cierre del trimestre.',
             'categoryId' => $categories['access'],
         ]);
-        $this->tickets->update($technician, $access, new Input(['assigneeId' => $users['technician'], 'priority' => 'P2']), $client);
+        $this->tickets->update($technician, $access, new Input(['assigneeId' => $users['technician'], 'impact' => 'high', 'urgency' => 'medium']), $client);
         $this->tickets->changeStatus($technician, $access, new Input(['status' => 'in_progress']), $client);
-        $this->tickets->comment($technician, $access, new Input(['body' => 'Pendiente de la aprobación de tu responsable.', 'internal' => true]));
-        $this->tickets->comment($technician, $access, new Input(['body' => 'Lo estoy tramitando. Te aviso en cuanto tengas acceso.']));
+        $this->tickets->comment($technician, $access, new Input(['body' => 'Pendiente de la aprobación de tu responsable.', 'internal' => true]), ClientContext::system());
+        $this->tickets->comment($technician, $access, new Input(['body' => 'Lo estoy tramitando. Te aviso en cuanto tengas acceso.']), ClientContext::system());
 
         $laptop = $open([
             'type' => 'incident',

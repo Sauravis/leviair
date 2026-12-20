@@ -7,7 +7,9 @@ use Leviair\Auth\Domain\Permission;
 use Leviair\Auth\Middleware\AuthenticateMiddleware;
 use Leviair\Auth\Middleware\CsrfMiddleware;
 use Leviair\Auth\Middleware\RequirePermission;
+use Leviair\Notifications\NotificationController;
 use Leviair\Shared\Health\HealthController;
+use Leviair\Sla\Controller\SlaController;
 use Leviair\Tickets\Controller\CategoryController;
 use Leviair\Tickets\Controller\TicketController;
 use Leviair\Users\Controller\OrganizationController;
@@ -78,6 +80,7 @@ return static function (App $app): void {
             $auth->get('/tickets', [TicketController::class, 'index'])->add($tickets);
             $auth->post('/tickets', [TicketController::class, 'store'])->add($tickets);
             $auth->get('/tickets/catalog', [TicketController::class, 'catalog'])->add($tickets);
+            $auth->get('/tickets/queues', [TicketController::class, 'queues'])->add($handlers);
             $auth->get('/tickets/assignees', [TicketController::class, 'assignees'])->add($handlers);
             $auth->get('/tickets/requesters', [TicketController::class, 'requesters'])->add($handlers);
             $auth->get('/tickets/{id:[0-9]+}', [TicketController::class, 'show'])->add($tickets);
@@ -93,6 +96,18 @@ return static function (App $app): void {
             $auth->post('/ticket-categories', [CategoryController::class, 'store'])->add($categories);
             $auth->patch('/ticket-categories/{id:[0-9]+}', [CategoryController::class, 'update'])->add($categories);
             $auth->delete('/ticket-categories/{id:[0-9]+}', [CategoryController::class, 'delete'])->add($categories);
+
+            // SLA: la matriz y los objetivos los consulta el soporte; solo la administración los cambia.
+            $auth->get('/sla/policies', [SlaController::class, 'index'])
+                ->add(new RequirePermission(Permission::TICKETS_HANDLE, Permission::TICKETS_VIEW_ALL, Permission::SLA_MANAGE));
+            $auth->patch('/sla/policies/{code:P[1-9]}', [SlaController::class, 'update'])
+                ->add(new RequirePermission(Permission::SLA_MANAGE));
+
+            // Notificaciones propias (cualquier sesión)
+            $auth->get('/notifications', [NotificationController::class, 'index']);
+            $auth->get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
+            $auth->post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
+            $auth->post('/notifications/{id:[0-9]+}/read', [NotificationController::class, 'markRead']);
         })
             // Orden de ejecución: Authenticate (último añadido) → Csrf → ruta.
             ->add(CsrfMiddleware::class)

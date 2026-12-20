@@ -67,6 +67,9 @@ final class PasswordTest extends ApiTestCase
         $response = $this->request('POST', '/api/v1/auth/password/forgot', ['email' => $email]);
 
         self::assertSame(202, $response->getStatusCode());
+        // El correo se encola en la petición y lo envía el worker.
+        self::assertCount(0, $this->mailer->sent);
+        $this->runWorker();
         self::assertCount(1, $this->mailer->sent);
         self::assertSame($email, $this->mailer->sent[0]['to']);
         $token = $this->tokenFrom($this->mailer->sent[0]['body']);
@@ -97,6 +100,7 @@ final class PasswordTest extends ApiTestCase
 
         self::assertSame(202, $unknown->getStatusCode());
         self::assertSame((string) $existing->getBody(), (string) $unknown->getBody());
+        $this->runWorker();
         self::assertCount(1, $this->mailer->sent);
     }
 
@@ -106,6 +110,7 @@ final class PasswordTest extends ApiTestCase
         $response = $this->request('POST', '/api/v1/auth/password/forgot', ['email' => $this->emailOf($this->createUser('user', ['active' => false]))]);
 
         self::assertSame(202, $response->getStatusCode());
+        $this->runWorker();
         self::assertCount(0, $this->mailer->sent);
     }
 
@@ -118,6 +123,7 @@ final class PasswordTest extends ApiTestCase
             self::assertSame(202, $this->request('POST', '/api/v1/auth/password/forgot', ['email' => $email])->getStatusCode());
         }
 
+        $this->runWorker();
         self::assertCount(3, $this->mailer->sent);
     }
 
@@ -126,6 +132,7 @@ final class PasswordTest extends ApiTestCase
     {
         $email = $this->emailOf($this->createUser());
         $this->request('POST', '/api/v1/auth/password/forgot', ['email' => $email]);
+        $this->runWorker();
 
         $this->clock->advance(3601);
 
@@ -215,6 +222,7 @@ final class PasswordTest extends ApiTestCase
     {
         $sent = count($this->mailer->sent);
         self::assertSame(202, $this->request('POST', '/api/v1/auth/password/forgot', ['email' => $email])->getStatusCode());
+        $this->runWorker();
         self::assertCount($sent + 1, $this->mailer->sent);
 
         return $this->tokenFrom($this->mailer->sent[$sent]['body']);

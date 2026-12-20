@@ -20,14 +20,14 @@ use Slim\Psr7\Stream;
 
 final readonly class TicketController
 {
-    private const array SORTS = ['updated', 'created', 'priority'];
+    private const array SORTS = ['updated', 'created', 'priority', 'due'];
 
     public function __construct(
         private TicketService $tickets,
         private AttachmentService $attachments,
     ) {}
 
-    /** GET /tickets?search=&status=&priority=&type=&categoryId=&groupId=&assignee=&requester=&sort=&page=&perPage= */
+    /** GET /tickets?search=&status=&priority=&type=&categoryId=&groupId=&assignee=&requester=&groups=&sla=&sort=&page=&perPage= */
     public function index(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {
         $query = $request->getQueryParams();
@@ -50,6 +50,8 @@ final readonly class TicketController
             'groupId' => $id('groupId'),
             'assignee' => $oneOf('assignee', ['me', 'none']),
             'requester' => $oneOf('requester', ['me']),
+            'groups' => $oneOf('groups', ['mine']),
+            'sla' => $oneOf('sla', ['at_risk', 'breached']),
             'sort' => $oneOf('sort', self::SORTS),
         ], $pagination);
 
@@ -105,7 +107,7 @@ final readonly class TicketController
      */
     public function comment(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
     {
-        $ticket = $this->tickets->comment($this->actor($request), (int) $args['id'], Input::fromRequest($request));
+        $ticket = $this->tickets->comment($this->actor($request), (int) $args['id'], Input::fromRequest($request), ClientContext::fromRequest($request));
 
         return JsonResponder::send($response, ['data' => $ticket], 201);
     }
@@ -149,6 +151,12 @@ final readonly class TicketController
             ->withHeader('Content-Disposition', sprintf('attachment; filename="%s"; filename*=UTF-8\'\'%s', $fallback, rawurlencode($file['name'])))
             ->withHeader('X-Content-Type-Options', 'nosniff')
             ->withBody(new Stream($handle));
+    }
+
+    /** GET /tickets/queues: bandejas del personal de soporte con su número de tickets. */
+    public function queues(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
+    {
+        return JsonResponder::send($response, ['data' => $this->tickets->queues($this->actor($request))]);
     }
 
     /** GET /tickets/catalog */

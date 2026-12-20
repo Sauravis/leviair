@@ -11,12 +11,10 @@ use Leviair\Shared\Config\Settings;
 use Leviair\Shared\Database\TransactionRunner;
 use Leviair\Shared\Http\ApiException;
 use Leviair\Shared\Http\ClientContext;
-use Leviair\Shared\Mail\Mailer;
+use Leviair\Shared\Mail\MailQueue;
 use Leviair\Users\Repository\UserRepository;
 use PDO;
-use Psr\Log\LoggerInterface;
 use SensitiveParameter;
-use Throwable;
 
 /**
  * Recuperación de contraseña por correo con un token de un solo uso.
@@ -24,6 +22,7 @@ use Throwable;
  * - La respuesta es siempre la misma, exista o no el correo (no se enumeran usuarios).
  * - Solo se guarda el hash SHA-256 del token. Caduca a los 60 minutos.
  * - Máximo 3 solicitudes por usuario cada 15 minutos.
+ * - El correo lo envía el worker (cola): la respuesta tarda lo mismo exista o no la cuenta.
  * - Al restablecer, se invalidan todas las sesiones y los demás tokens del usuario.
  */
 final readonly class PasswordResetService
@@ -37,12 +36,11 @@ final readonly class PasswordResetService
         private UserRepository $users,
         private PasswordHasher $hasher,
         private LoginThrottle $throttle,
-        private Mailer $mailer,
+        private MailQueue $mail,
         private AuditLogger $audit,
         private TransactionRunner $transactions,
         private Clock $clock,
         private Settings $settings,
-        private LoggerInterface $logger,
     ) {}
 
     public function request(string $email, ClientContext $client): void
@@ -67,26 +65,21 @@ final readonly class PasswordResetService
 
         $link = sprintf('%s/restablecer-contrasena?token=%s', $this->settings->appUrl, $token);
 
-        try {
-            $this->mailer->send(
-                $account['email'],
-                'LEVIAIR · Restablecer tu contraseña',
-                implode("\n", [
-                    'Hola:',
-                    '',
-                    'Hemos recibido una solicitud para restablecer la contraseña de tu cuenta de LEVIAIR.',
-                    'Para elegir una contraseña nueva, abre este enlace:',
-                    '',
-                    $link,
-                    '',
-                    sprintf('El enlace caduca en %d minutos y solo se puede usar una vez.', self::TOKEN_TTL_MINUTES),
-                    'Si no has sido tú, ignora este mensaje: tu contraseña no cambiará.',
-                ]),
-            );
-        } catch (Throwable $e) {
-            // No se revela al cliente (la respuesta siempre es la misma); queda en el log.
-            $this->logger->error('No se pudo enviar el correo de recuperación.', ['user_id' => $account['id'], 'error' => $e->getMessage()]);
-        }
+        $this->mail->queue(
+            $account['email'],
+            'LEVIAIR · Restablecer tu contraseña',
+            implode("\n", [
+                'Hola:',
+                '',
+                'Hemos recibido una solicitud para restablecer la contraseña de tu cuenta de LEVIAIR.',
+                'Para elegir una contraseña nueva, abre este enlace:',
+                '',
+                $link,
+                '',
+                sprintf('El enlace caduca en %d minutos y solo se puede usar una vez.', self::TOKEN_TTL_MINUTES),
+                'Si no has sido tú, ignora este mensaje: tu contraseña no cambiará.',
+            ]),
+        );
     }
 
     public function reset(string $token, #[SensitiveParameter] string $newPassword, ClientContext $client): void

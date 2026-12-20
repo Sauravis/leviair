@@ -10,6 +10,7 @@ use Leviair\Shared\Clock\Clock;
 use Leviair\Shared\Mail\InMemoryMailer;
 use Leviair\Shared\Mail\Mailer;
 use Leviair\Tickets\Service\AttachmentStorage;
+use Leviair\Worker\Worker;
 use PDO;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -117,16 +118,41 @@ abstract class ApiTestCase extends DatabaseTestCase
      */
     private function dispatch(ServerRequestInterface $request, array $containerOverrides): ResponseInterface
     {
-        $response = Kernel::create([
-            PDO::class => $this->pdo,
-            Clock::class => $this->clock,
-            Mailer::class => $this->mailer,
-            AttachmentStorage::class => new AttachmentStorage($this->uploadsDirectory),
-        ] + $containerOverrides)->handle($request);
+        $response = Kernel::create($this->overrides() + $containerOverrides)->handle($request);
 
         $this->storeCookies($response);
 
         return $response;
+    }
+
+    /**
+     * Servicios compartidos con la prueba: conexión (y transacción), reloj, correo y adjuntos.
+     *
+     * @return array<string, mixed>
+     */
+    protected function overrides(): array
+    {
+        return [
+            PDO::class => $this->pdo,
+            Clock::class => $this->clock,
+            Mailer::class => $this->mailer,
+            AttachmentStorage::class => new AttachmentStorage($this->uploadsDirectory),
+        ];
+    }
+
+    /**
+     * Ejecuta el worker como lo haría el servicio de Docker: procesa la cola (correo)
+     * y, si se pide, todas las tareas periódicas (SLA, cierre automático, limpieza).
+     */
+    protected function runWorker(bool $tasks = false): void
+    {
+        $worker = Kernel::container($this->overrides())->get(Worker::class);
+        self::assertInstanceOf(Worker::class, $worker);
+
+        if ($tasks) {
+            $worker->runDueTasks(force: true);
+        }
+        $worker->processJobs(PHP_INT_MAX);
     }
 
     /**

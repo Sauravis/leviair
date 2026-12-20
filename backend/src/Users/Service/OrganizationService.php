@@ -75,15 +75,15 @@ final readonly class OrganizationService
     }
 
     /**
-     * @return array{id: int, name: string, description: string|null, memberCount: int}
+     * @return array{id: int, name: string, description: string|null, autoAssign: bool, memberCount: int}
      */
     public function createGroup(AuthenticatedUser $actor, Input $input, ClientContext $client): array
     {
-        [$name, $description] = $this->groupFields($input, null);
+        [$name, $description, $autoAssign] = $this->groupFields($input, null, false);
 
-        $id = $this->transactions->run(function () use ($actor, $client, $name, $description): int {
-            $id = $this->groups->insert($name, $description, $this->now());
-            $this->audit->record($actor->id, 'group.created', 'support_group', $id, $client, null, ['name' => $name, 'description' => $description]);
+        $id = $this->transactions->run(function () use ($actor, $client, $name, $description, $autoAssign): int {
+            $id = $this->groups->insert($name, $description, $autoAssign, $this->now());
+            $this->audit->record($actor->id, 'group.created', 'support_group', $id, $client, null, ['name' => $name, 'description' => $description, 'autoAssign' => $autoAssign]);
 
             return $id;
         });
@@ -92,23 +92,23 @@ final readonly class OrganizationService
     }
 
     /**
-     * @return array{id: int, name: string, description: string|null, memberCount: int}
+     * @return array{id: int, name: string, description: string|null, autoAssign: bool, memberCount: int}
      */
     public function updateGroup(AuthenticatedUser $actor, int $id, Input $input, ClientContext $client): array
     {
         $current = $this->group($id);
-        [$name, $description] = $this->groupFields($input, $id);
+        [$name, $description, $autoAssign] = $this->groupFields($input, $id, $current['autoAssign']);
 
-        $this->transactions->run(function () use ($actor, $client, $id, $name, $description, $current): void {
-            $this->groups->update($id, $name, $description, $this->now());
+        $this->transactions->run(function () use ($actor, $client, $id, $name, $description, $autoAssign, $current): void {
+            $this->groups->update($id, $name, $description, $autoAssign, $this->now());
             $this->audit->record(
                 $actor->id,
                 'group.updated',
                 'support_group',
                 $id,
                 $client,
-                ['name' => $current['name'], 'description' => $current['description']],
-                ['name' => $name, 'description' => $description],
+                ['name' => $current['name'], 'description' => $current['description'], 'autoAssign' => $current['autoAssign']],
+                ['name' => $name, 'description' => $description, 'autoAssign' => $autoAssign],
             );
         });
 
@@ -140,7 +140,7 @@ final readonly class OrganizationService
     }
 
     /**
-     * @return array{id: int, name: string, description: string|null, memberCount: int}
+     * @return array{id: int, name: string, description: string|null, autoAssign: bool, memberCount: int}
      */
     private function group(int $id): array
     {
@@ -160,19 +160,20 @@ final readonly class OrganizationService
     }
 
     /**
-     * @return array{string, string|null}
+     * @return array{string, string|null, bool}
      */
-    private function groupFields(Input $input, ?int $exceptId): array
+    private function groupFields(Input $input, ?int $exceptId, bool $currentAutoAssign): array
     {
         $name = $input->string('name', 120);
         $description = $input->string('description', 255, required: false);
+        $autoAssign = $input->bool('autoAssign', required: false) ?? $currentAutoAssign;
         if ($name !== null && $this->groups->nameExists($name, $exceptId)) {
             $input->addError('name', 'Ya existe un grupo con este nombre.');
         }
         $input->validate();
         assert($name !== null);
 
-        return [$name, $description];
+        return [$name, $description, $autoAssign];
     }
 
     private function now(): string
