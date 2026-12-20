@@ -1,0 +1,21 @@
+import { es } from '@/i18n/es';
+import { Permission, type PermissionCode } from '@/lib/permissions';
+
+export interface NavItem {
+  to: string;
+  label: string;
+  /** Basta con tener uno de estos permisos. Sin permisos: visible para cualquier sesión. */
+  anyOf?: PermissionCode[];
+}
+
+export const NAV_ITEMS: NavItem[] = [
+  { to: '/', label: es.nav.home },
+  { to: '/usuarios', label: es.nav.users, anyOf: [Permission.UsersView] },
+  { to: '/departamentos', label: es.nav.departments, anyOf: [Permission.DepartmentsManage] },
+  { to: '/grupos', label: es.nav.groups, anyOf: [Permission.GroupsManage] },
+  { to: '/cuenta', label: es.nav.account },
+];
+
+export function visibleNavItems(can: (permission: PermissionCode) => boolean): NavItem[] {
+  return NAV_ITEMS.filter((item) => !item.anyOf || item.anyOf.some(can));
+}

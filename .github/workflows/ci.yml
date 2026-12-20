@@ -113,6 +113,19 @@ jobs:
           curl -fsS -o /dev/null http://localhost:8080/src/main.tsx
       - name: Pruebas del backend dentro del contenedor
         run: docker compose exec -T php composer test -- --colors=never
+      - name: Pruebas extremo a extremo (Playwright)
+        env:
+          CI: 'true'
+        run: make e2e
+      - name: Informe de Playwright
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          retention-days: 7
       - name: Logs en caso de fallo
         if: failure()
         run: docker compose logs --no-color

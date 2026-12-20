@@ -2,9 +2,17 @@
 
 declare(strict_types=1);
 
+use Leviair\Auth\Service\PasswordHasher;
+use Leviair\Shared\Clock\Clock;
+use Leviair\Shared\Clock\SystemClock;
+use Leviair\Shared\Config\AppEnvironment;
 use Leviair\Shared\Config\DatabaseSettings;
+use Leviair\Shared\Config\SessionSettings;
 use Leviair\Shared\Config\Settings;
 use Leviair\Shared\Database\ConnectionFactory;
+use Leviair\Shared\Mail\InMemoryMailer;
+use Leviair\Shared\Mail\Mailer;
+use Leviair\Shared\Mail\SymfonyMailer;
 use Monolog\Formatter\JsonFormatter;
 use Monolog\Handler\StreamHandler;
 use Monolog\Level;
@@ -24,9 +32,26 @@ return [
 
     DatabaseSettings::class => static fn(ContainerInterface $c): DatabaseSettings => $c->get(Settings::class)->database,
 
+    SessionSettings::class => static fn(ContainerInterface $c): SessionSettings => $c->get(Settings::class)->session,
+
     ConnectionFactory::class => static fn(ContainerInterface $c): ConnectionFactory => new ConnectionFactory($c->get(DatabaseSettings::class)),
 
     PDO::class => static fn(ContainerInterface $c): PDO => $c->get(ConnectionFactory::class)->create(),
+
+    Clock::class => static fn(): Clock => new SystemClock(),
+
+    // En pruebas se usan parámetros de Argon2id mínimos para que la batería sea rápida.
+    PasswordHasher::class => static fn(ContainerInterface $c): PasswordHasher => $c->get(Settings::class)->environment === AppEnvironment::Testing
+        ? new PasswordHasher(memoryCost: 1024, timeCost: 1)
+        : new PasswordHasher(),
+
+    Mailer::class => static function (ContainerInterface $c): Mailer {
+        $settings = $c->get(Settings::class);
+
+        return $settings->environment === AppEnvironment::Testing
+            ? new InMemoryMailer()
+            : new SymfonyMailer($settings->mail->dsn, $settings->mail->from);
+    },
 
     ResponseFactoryInterface::class => static fn(): ResponseFactoryInterface => new ResponseFactory(),
 

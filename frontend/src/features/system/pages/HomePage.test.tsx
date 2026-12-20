@@ -1,9 +1,9 @@
 import { screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { renderApp } from '@/test/render';
-import { healthyResponse, server } from '@/test/server';
+import { healthyResponse, mockSession, server } from '@/test/server';
 
 function statusRow(label: string) {
   const card = screen.getByRole('region', { name: 'Estado del sistema' });
@@ -14,11 +14,25 @@ function statusRow(label: string) {
 }
 
 describe('Página de inicio', () => {
+  beforeEach(() => {
+    mockSession('technician');
+  });
+
+  it('saluda al usuario con su rol y muestra los accesos permitidos', async () => {
+    renderApp('/');
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Hola, Persona Técnico' })).toBeInTheDocument();
+    expect(screen.getByText('Has iniciado sesión como Técnico.')).toBeInTheDocument();
+
+    const shortcuts = within(screen.getByRole('region', { name: 'Accesos directos' }));
+    expect(shortcuts.getByRole('link', { name: 'Mi cuenta' })).toBeInTheDocument();
+    expect(shortcuts.queryByRole('link', { name: 'Usuarios' })).not.toBeInTheDocument();
+  });
+
   it('muestra la API y la base de datos operativas', async () => {
     renderApp('/');
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Bienvenido a LEVIAIR' })).toBeInTheDocument();
-    expect(await screen.findByText('0.1.0')).toBeInTheDocument();
+    expect(await screen.findByText('0.2.0')).toBeInTheDocument();
     expect(statusRow('API').getByText('Operativa')).toBeInTheDocument();
     expect(statusRow('Base de datos').getByText('Operativa')).toBeInTheDocument();
   });

@@ -1,5 +1,5 @@
 # Atajos de desarrollo. Equivalentes sin make en docs/desarrollo.md.
-.PHONY: help up down restart logs ps sh-php sh-node install migrate migrate-test test test-backend test-frontend qa qa-backend qa-frontend fix
+.PHONY: help up down restart logs ps sh-php sh-node install migrate migrate-test test test-backend test-frontend qa qa-backend qa-frontend fix demo e2e
 
 DC = docker compose
 
@@ -54,3 +54,15 @@ qa-frontend: ## Tipos, lint, pruebas y build del frontend
 
 fix: ## Corrige el estilo del código PHP automáticamente
 	$(DC) exec -T php composer cs:fix
+
+demo: ## Aplica migraciones y restablece los datos de demostración (BORRA usuarios, grupos y departamentos)
+	$(DC) exec -T php composer migrate
+	$(DC) exec -T php php bin/console app:demo-reset --force
+
+PLAYWRIGHT_IMAGE = mcr.microsoft.com/playwright:v1.66.1-noble
+
+e2e: demo ## Pruebas extremo a extremo (Playwright) contra el entorno Docker
+	docker run --rm --ipc=host --network container:leviair-nginx-1 \
+		-e CI -e E2E_BASE_URL=http://localhost \
+		-v "$(CURDIR)/frontend:/app" -v leviair_node_modules:/app/node_modules -w /app \
+		$(PLAYWRIGHT_IMAGE) npx playwright test

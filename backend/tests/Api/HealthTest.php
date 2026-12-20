@@ -27,7 +27,7 @@ final class HealthTest extends ApiTestCase
     #[Test]
     public function devuelve_503_cuando_la_base_de_datos_no_responde(): void
     {
-        $response = $this->request('GET', '/api/v1/health', [
+        $response = $this->request('GET', '/api/v1/health', containerOverrides: [
             ConnectionFactory::class => new ConnectionFactory(new DatabaseSettings('127.0.0.1', 1, 'nada', 'nadie', 'x')),
         ]);
         $body = $this->json($response);
@@ -50,7 +50,7 @@ final class HealthTest extends ApiTestCase
     #[Test]
     public function un_metodo_no_permitido_devuelve_405_con_cabecera_allow(): void
     {
-        $response = $this->request('POST', '/api/v1/health');
+        $response = $this->request('POST', '/api/v1/health', []);
 
         self::assertSame(405, $response->getStatusCode());
         self::assertSame('GET', $response->getHeaderLine('Allow'));

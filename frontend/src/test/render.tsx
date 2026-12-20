@@ -11,9 +11,11 @@ export function renderApp(path = '/') {
   });
   const router = createMemoryRouter(routes, { initialEntries: [path] });
 
-  return render(
+  const result = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+
+  return { ...result, router, queryClient };
 }

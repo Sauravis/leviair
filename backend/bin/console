@@ -1,0 +1,22 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use Leviair\Console\CreateAdminCommand;
+use Leviair\Console\DemoResetCommand;
+use Leviair\Kernel;
+use Leviair\Shared\Config\Settings;
+use Symfony\Component\Console\Application;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+$container = Kernel::container();
+
+$application = new Application(Settings::APP_NAME, Settings::APP_VERSION);
+$application->addCommands([
+    $container->get(CreateAdminCommand::class),
+    $container->get(DemoResetCommand::class),
+]);
+
+exit($application->run());

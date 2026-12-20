@@ -1,13 +1,34 @@
 openapi: 3.1.0
 info:
   title: LEVIAIR API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     API REST de LEVIAIR (plataforma ITSM).
 
     - Todas las rutas cuelgan de `/api/v1` y se sirven en el mismo origen que la SPA.
     - Respuestas correctas: `{ "data": ..., "meta"?: ... }`.
-    - Errores: `{ "error": { "code", "message", "details"? } }`. `details` solo aparece con `APP_DEBUG=true` (prohibido en producción).
+    - Errores: `{ "error": { "code", "message", "details"? } }`. Los errores de negocio
+      (validación, límite de intentos…) incluyen siempre `details`; los errores internos solo
+      con `APP_DEBUG=true` (prohibido en producción).
+
+    ## Autenticación y seguridad
+
+    - **Sesión de servidor** con cookie `HttpOnly` y `SameSite=Lax` (`__Host-leviair_sid` en
+      producción, `leviair_dev_sid` en desarrollo). Se obtiene con `POST /auth/login`.
+    - **CSRF:** las peticiones autenticadas `POST`, `PUT`, `PATCH` y `DELETE` exigen la cabecera
+      `X-CSRF-Token` con el token devuelto por `/auth/login` o `/auth/me`.
+    - **Cuerpo JSON obligatorio** en `POST`, `PUT` y `PATCH` (`Content-Type: application/json`;
+      si no, `415`). Si el navegador envía `Origin`, debe coincidir con el host (si no, `403`).
+    - **Caducidad:** 30 minutos de inactividad y 10 horas en total. Cambiar la contraseña, el
+      rol o desactivar la cuenta invalida las demás sesiones del usuario (`401 session_expired`).
+    - **Autorización por permisos** (nunca por nombre de rol):
+
+      | Permiso | Usuario | Técnico | Supervisor | Administrador |
+      |---|:-:|:-:|:-:|:-:|
+      | `users.view` | | | ✓ | ✓ |
+      | `users.manage` | | | | ✓ |
+      | `departments.manage` | | | | ✓ |
+      | `groups.manage` | | | | ✓ |
 servers:
   - url: http://localhost:8080/api/v1
     description: Desarrollo (Docker)
@@ -15,6 +36,15 @@ servers:
 tags:
   - name: Sistema
     description: Estado del servicio
+  - name: Autenticación
+    description: Sesión, contraseña y recuperación
+  - name: Usuarios
+    description: Gestión de usuarios y roles
+  - name: Organización
+    description: Departamentos y grupos de soporte
+
+security:
+  - session: []
 
 paths:
   /health:
@@ -34,7 +64,7 @@ paths:
                 data:
                   status: ok
                   service: LEVIAIR
-                  version: 0.1.0
+                  version: 0.2.0
                   checks: { database: ok }
                   time: '2026-12-20T10:00:00+00:00'
         '503':
@@ -43,17 +73,520 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthResponse'
-              example:
-                data:
-                  status: degraded
-                  service: LEVIAIR
-                  version: 0.1.0
-                  checks: { database: error }
-                  time: '2026-12-20T10:00:00+00:00'
         '405':
           $ref: '#/components/responses/MethodNotAllowed'
 
+  /auth/login:
+    post:
+      tags: [Autenticación]
+      summary: Inicia sesión
+      description: |
+        Crea una sesión nueva (identificador regenerado) y devuelve el token CSRF.
+        Tras 5 intentos fallidos para un correo, o 20 desde una IP, en 15 minutos, responde `429`.
+        Un inicio correcto reinicia el contador del correo.
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: Sesión iniciada. Incluye la cabecera `Set-Cookie`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '401':
+          description: Credenciales incorrectas o cuenta inactiva (mismo mensaje en ambos casos).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error: { code: invalid_credentials, message: El correo o la contraseña no son correctos. }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/me:
+    get:
+      tags: [Autenticación]
+      summary: Usuario de la sesión actual y token CSRF
+      operationId: getSession
+      responses:
+        '200':
+          description: Sesión válida.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/logout:
+    post:
+      tags: [Autenticación]
+      summary: Cierra la sesión actual
+      operationId: logout
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: Sesión destruida. La cookie se elimina con `Max-Age=0`.
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+
+  /auth/password:
+    put:
+      tags: [Autenticación]
+      summary: Cambia la contraseña propia
+      description: Mantiene la sesión actual (con identificador nuevo), cierra todas las demás y anula los enlaces de recuperación pendientes. Los fallos de la contraseña actual cuentan para el límite de intentos del login.
+      operationId: changePassword
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string }
+                newPassword: { $ref: '#/components/schemas/NewPassword' }
+      responses:
+        '204': { description: Contraseña actualizada. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/CsrfInvalid' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/password/forgot:
+    post:
+      tags: [Autenticación]
+      summary: Solicita un enlace para restablecer la contraseña
+      description: |
+        Responde siempre `202` con el mismo mensaje, exista o no la cuenta. Si existe y está activa,
+        envía un correo con un enlace de un solo uso válido 60 minutos (máximo 3 solicitudes por
+        cuenta cada 15 minutos).
+      operationId: forgotPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '202':
+          description: Solicitud aceptada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      message: { type: string }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /auth/password/reset:
+    post:
+      tags: [Autenticación]
+      summary: Fija una contraseña nueva con el token del enlace
+      description: Invalida el token y cierra todas las sesiones del usuario.
+      operationId: resetPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string, pattern: '^[a-f0-9]{64}$' }
+                password: { $ref: '#/components/schemas/NewPassword' }
+      responses:
+        '204': { description: Contraseña restablecida. }
+        '422':
+          description: Token no válido, usado o caducado (`invalid_reset_token`), o contraseña no válida (`validation_error`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /roles:
+    get:
+      tags: [Usuarios]
+      summary: Roles y sus permisos
+      description: 'Permiso: `users.view`.'
+      operationId: listRoles
+      responses:
+        '200':
+          description: Lista de roles.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Role' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /users:
+    get:
+      tags: [Usuarios]
+      summary: Busca usuarios
+      description: 'Permiso: `users.view`. Ordenados por nombre.'
+      operationId: listUsers
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 100 }, description: Texto en el nombre o el correo. }
+        - { name: role, in: query, schema: { $ref: '#/components/schemas/RoleCode' } }
+        - { name: active, in: query, schema: { type: string, enum: ['true', 'false'] } }
+        - { name: departmentId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Página de resultados.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Usuarios]
+      summary: Crea un usuario
+      description: |
+        Permiso: `users.manage`. Los usuarios con rol `user` no pueden pertenecer a grupos de soporte.
+      operationId: createUser
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/UserInput'
+                - type: object
+                  required: [name, email, role, password]
+                  properties:
+                    password: { $ref: '#/components/schemas/NewPassword' }
+      responses:
+        '201':
+          description: Usuario creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Usuarios]
+      summary: Ficha de un usuario
+      description: 'Permiso: `users.view`.'
+      operationId: getUser
+      responses:
+        '200':
+          description: Usuario.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Usuarios]
+      summary: Modifica un usuario (solo los campos enviados)
+      description: |
+        Permiso: `users.manage`.
+        - Cambiar el rol o desactivar la cuenta cierra todas sus sesiones.
+        - Pasar a rol `user` le quita de todos los grupos.
+        - Un administrador no puede cambiar su propio rol ni desactivarse (`422`).
+        - Debe quedar al menos un administrador activo (`409 last_admin`).
+      operationId: updateUser
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UserInput' }
+      responses:
+        '200':
+          description: Usuario actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /users/{id}/password:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      tags: [Usuarios]
+      summary: Establece la contraseña de otro usuario
+      description: 'Permiso: `users.manage`. Cierra todas sus sesiones. Sobre uno mismo: `409 self_action_not_allowed`.'
+      operationId: setUserPassword
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { $ref: '#/components/schemas/NewPassword' }
+      responses:
+        '204': { description: Contraseña establecida. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /users/{id}/sessions/revoke:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Usuarios]
+      summary: Cierra todas las sesiones de otro usuario
+      description: 'Permiso: `users.manage`. Sobre uno mismo: `409 self_action_not_allowed`.'
+      operationId: revokeUserSessions
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204': { description: Sesiones invalidadas. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /departments:
+    get:
+      tags: [Organización]
+      summary: Lista de departamentos
+      description: 'Permiso: `users.view` o `departments.manage`.'
+      operationId: listDepartments
+      responses:
+        '200':
+          description: Departamentos ordenados por nombre.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Department' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Organización]
+      summary: Crea un departamento
+      description: 'Permiso: `departments.manage`. El nombre es único.'
+      operationId: createDepartment
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepartmentInput' }
+      responses:
+        '201':
+          description: Departamento creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Department' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /departments/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/CsrfToken'
+    patch:
+      tags: [Organización]
+      summary: Renombra un departamento
+      description: 'Permiso: `departments.manage`.'
+      operationId: updateDepartment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DepartmentInput' }
+      responses:
+        '200':
+          description: Departamento actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Department' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Organización]
+      summary: Elimina un departamento sin usuarios
+      description: 'Permiso: `departments.manage`. Con usuarios asignados: `409 department_in_use`.'
+      operationId: deleteDepartment
+      responses:
+        '204': { description: Eliminado. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /support-groups:
+    get:
+      tags: [Organización]
+      summary: Lista de grupos de soporte
+      description: 'Permiso: `users.view` o `groups.manage`.'
+      operationId: listSupportGroups
+      responses:
+        '200':
+          description: Grupos ordenados por nombre.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/SupportGroup' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Organización]
+      summary: Crea un grupo de soporte
+      description: 'Permiso: `groups.manage`. El nombre es único.'
+      operationId: createSupportGroup
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportGroupInput' }
+      responses:
+        '201':
+          description: Grupo creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/SupportGroup' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /support-groups/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/CsrfToken'
+    patch:
+      tags: [Organización]
+      summary: Modifica un grupo de soporte
+      description: 'Permiso: `groups.manage`.'
+      operationId: updateSupportGroup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupportGroupInput' }
+      responses:
+        '200':
+          description: Grupo actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/SupportGroup' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+    delete:
+      tags: [Organización]
+      summary: Elimina un grupo sin miembros
+      description: 'Permiso: `groups.manage`. Con miembros: `409 group_in_use`.'
+      operationId: deleteSupportGroup
+      responses:
+        '204': { description: Eliminado. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-leviair_sid
+      description: Cookie de sesión (`leviair_dev_sid` en desarrollo).
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      description: Token de `/auth/login` o `/auth/me`.
+      schema: { type: string, pattern: '^[a-f0-9]{64}$' }
+
   schemas:
     HealthResponse:
       type: object
@@ -63,23 +596,146 @@ components:
           type: object
           required: [status, service, version, checks, time]
           properties:
-            status:
-              type: string
-              enum: [ok, degraded]
-            service:
-              type: string
-            version:
-              type: string
+            status: { type: string, enum: [ok, degraded] }
+            service: { type: string }
+            version: { type: string }
             checks:
               type: object
               required: [database]
               properties:
-                database:
-                  type: string
-                  enum: [ok, error]
-            time:
-              type: string
-              format: date-time
+                database: { type: string, enum: [ok, error] }
+            time: { type: string, format: date-time }
+
+    RoleCode:
+      type: string
+      enum: [user, technician, supervisor, admin]
+
+    Permission:
+      type: string
+      enum: [users.view, users.manage, departments.manage, groups.manage]
+
+    NewPassword:
+      type: string
+      minLength: 12
+      maxLength: 128
+      description: Distinta del correo y con al menos 4 caracteres diferentes.
+
+    SessionResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [user, csrfToken]
+          properties:
+            user:
+              type: object
+              required: [id, name, email, role, permissions]
+              properties:
+                id: { type: integer }
+                name: { type: string }
+                email: { type: string, format: email }
+                role:
+                  type: object
+                  properties:
+                    code: { $ref: '#/components/schemas/RoleCode' }
+                    name: { type: string, examples: [Administrador] }
+                permissions:
+                  type: array
+                  items: { $ref: '#/components/schemas/Permission' }
+            csrfToken: { type: string, pattern: '^[a-f0-9]{64}$' }
+
+    Role:
+      type: object
+      properties:
+        code: { $ref: '#/components/schemas/RoleCode' }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        permissions:
+          type: array
+          items: { $ref: '#/components/schemas/Permission' }
+
+    User:
+      type: object
+      required: [id, name, email, phone, isActive, role, department, groups, lastLoginAt, createdAt, updatedAt]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, format: email }
+        phone: { type: [string, 'null'] }
+        isActive: { type: boolean }
+        role:
+          type: object
+          properties:
+            code: { $ref: '#/components/schemas/RoleCode' }
+            name: { type: string }
+        department:
+          oneOf:
+            - type: 'null'
+            - type: object
+              properties:
+                id: { type: integer }
+                name: { type: string }
+        groups:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+        lastLoginAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    UserInput:
+      type: object
+      properties:
+        name: { type: string, maxLength: 120 }
+        email: { type: string, format: email, maxLength: 190 }
+        role: { $ref: '#/components/schemas/RoleCode' }
+        departmentId: { type: [integer, 'null'] }
+        phone: { type: [string, 'null'], maxLength: 30 }
+        isActive: { type: boolean }
+        groupIds:
+          type: array
+          items: { type: integer }
+
+    PageMeta:
+      type: object
+      required: [page, perPage, total, totalPages]
+      properties:
+        page: { type: integer }
+        perPage: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
+
+    Department:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        userCount: { type: integer }
+
+    DepartmentInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 120 }
+
+    SupportGroup:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: [string, 'null'] }
+        memberCount: { type: integer }
+
+    SupportGroupInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 120 }
+        description: { type: [string, 'null'], maxLength: 255 }
 
     Error:
       type: object
@@ -92,21 +748,68 @@ components:
             code:
               type: string
               description: Código estable y legible por máquina.
-              examples: [not_found, method_not_allowed, internal_error]
+              examples: [not_found, validation_error, csrf_token_invalid, too_many_attempts]
             message:
               type: string
               description: Mensaje en español para el usuario.
             details:
               type: object
-              description: Solo con APP_DEBUG=true.
+              description: 'Datos adicionales: `fields` en validación, `retryAfter` en límite de intentos.'
 
   responses:
+    Unauthenticated:
+      description: Sin sesión (`unauthenticated`) o sesión caducada o revocada (`session_expired`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error: { code: session_expired, message: Tu sesión ha caducado. Vuelve a iniciar sesión. }
+    Forbidden:
+      description: El usuario no tiene el permiso necesario.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error: { code: forbidden, message: No tienes permiso para realizar esta acción. }
+    CsrfInvalid:
+      description: Falta el token CSRF o no coincide (`csrf_token_invalid`), u `Origin` ajeno (`cross_origin_forbidden`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ValidationError:
+      description: Datos no válidos. `details.fields` contiene un mensaje por campo.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: validation_error
+              message: Revisa los datos del formulario.
+              details:
+                fields: { email: Ya existe un usuario con este correo. }
+    Conflict:
+      description: 'La operación no es posible en el estado actual (`last_admin`, `self_action_not_allowed`, `department_in_use`, `group_in_use`).'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: Demasiados intentos. La cabecera `Retry-After` indica los segundos de espera.
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    UnsupportedMediaType:
+      description: El cuerpo no es JSON.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
     NotFound:
       description: Recurso no encontrado.
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
+          schema: { $ref: '#/components/schemas/Error' }
           example:
             error: { code: not_found, message: Recurso no encontrado. }
     MethodNotAllowed:
@@ -116,15 +819,4 @@ components:
           schema: { type: string }
       content:
         application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          example:
-            error: { code: method_not_allowed, message: Método no permitido. }
-    InternalError:
-      description: Error interno.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          example:
-            error: { code: internal_error, message: Error interno del servidor. }
+          schema: { $ref: '#/components/schemas/Error' }
