@@ -22,9 +22,10 @@ Cambia como mínimo `DB_PASSWORD` y `DB_ROOT_PASSWORD`. El archivo `.env` está 
 |---|---|---|---|
 | `nginx` | nginx:1.28-alpine | Punto de entrada único: `/` → Vite, `/api/` → PHP-FPM | 8080 |
 | `php` | PHP 8.4 FPM (propia) | API Slim 4; instala Composer al arrancar si falta `vendor/` | — |
+| `worker` | PHP 8.4 (la misma imagen) | `app:worker`: cola de correo y tareas periódicas (SLA, cierre automático y limpieza). Salud por latido | — |
 | `node` | node:22-alpine | Servidor de desarrollo Vite con HMR; instala npm si cambia el lockfile | — |
 | `mysql` | mysql:8.4 | Bases de datos `leviair` y `leviair_test` | 127.0.0.1:3307 |
-| `mailpit` | axllent/mailpit | Captura del correo saliente (recuperación de contraseña) | 8025 |
+| `mailpit` | axllent/mailpit | Captura del correo saliente (recuperación de contraseña y notificaciones) | 8025 |
 
 Volúmenes persistentes: `mysql_data` (datos), `php_sessions` (sesiones PHP), `node_modules` y `composer_cache`.
 
@@ -48,11 +49,18 @@ Todos los puertos se publican solo en `127.0.0.1`.
 | Migraciones (pruebas) | `make migrate-test` | `docker compose exec php composer migrate:test` |
 | Nueva migración | — | `docker compose exec php vendor/bin/phinx create NombreEnCamelCase` |
 | Datos de demostración | `make demo` | `docker compose exec -T php php bin/console app:demo-reset --force` |
+| Logs del worker | `make worker-logs` | `docker compose logs -f worker` |
+| Ejecutar ya las tareas y vaciar la cola | `make worker-once` | `docker compose exec -T worker php bin/console app:worker --once` |
 | Pruebas extremo a extremo | `make e2e` | Ver [§ 5](#extremo-a-extremo-playwright) |
 
 ### Usuarios y datos de demostración
 
-`app:demo-reset --force` **borra** usuarios, departamentos, grupos, tickets (con sus archivos adjuntos), categorías, intentos de inicio de sesión, tokens de recuperación y auditoría, y carga datos de ejemplo: las cuatro cuentas, categorías con su grupo por defecto y 4 tickets en distintos estados. Se niega a ejecutarse con `APP_ENV=production`.
+`app:demo-reset --force` **borra** usuarios, departamentos, grupos, tickets (con sus archivos adjuntos), categorías, notificaciones, la cola de trabajos, intentos de inicio de sesión, tokens de recuperación y auditoría, y carga datos de ejemplo:
+
+- las cuatro cuentas;
+- categorías con su grupo por defecto;
+- el grupo «Redes y Comunicaciones» con reparto automático;
+- 4 tickets en distintos estados, uno con el SLA en riesgo y otro incumplido. Se niega a ejecutarse con `APP_ENV=production`.
 
 | Correo | Rol | Contraseña |
 |---|---|---|
@@ -67,7 +75,7 @@ Para crear un administrador sin datos de demostración (pide la contraseña por 
 docker compose exec php php bin/console app:create-admin --name="Nombre Apellido" --email=admin@empresa.com
 ```
 
-Los correos (recuperación de contraseña) se ven en Mailpit: http://localhost:8025.
+Los correos (recuperación de contraseña y notificaciones) los envía el servicio `worker` y se ven en Mailpit: http://localhost:8025. Si no llegan, revisa `docker compose logs worker`.
 
 Los adjuntos de los tickets se guardan en `backend/storage/uploads` (ignorado por Git, fuera de la raíz web). Se puede cambiar con `UPLOADS_PATH`.
 
@@ -147,4 +155,5 @@ docker compose exec node npm install paquete
 | Puerto 8080 o 3307 ocupado | Cambia `HTTP_PORT` o `DB_FORWARD_PORT` en `.env`. |
 | Vite muestra «Failed to resolve import» de un archivo que sí existe (Windows) | El polling perdió un archivo nuevo. Ejecuta `docker compose restart node`. |
 | «Demasiados intentos» al iniciar sesión en desarrollo | Espera 15 minutos o ejecuta `make demo` (vacía `login_attempts`). |
+| No llegan correos ni avisos SLA | Comprueba que el servicio `worker` está `healthy` (`docker compose ps`) y revisa sus logs. Los trabajos fallidos quedan en la tabla `jobs` con `status = failed` y el último error. |
 | Datos raros en la sesión tras `make demo` | Los usuarios se recrean. Cierra la sesión y vuelve a entrar con una cuenta de demostración. |

@@ -116,6 +116,8 @@ Escenarios extremo a extremo nuevos:
 
 ## Limitaciones conocidas
 
+> Las tres primeras se resuelven en la [fase 3](fase-3.md).
+
 - No hay bandejas por grupo ni asignación automática: la cola del técnico es el listado con la vista «Sin asignar» o «Asignados a mí». Llegan en la fase 3, con la matriz de prioridad, los SLA y las notificaciones.
 - Cuando el solicitante responde a un ticket `pending`, el estado no cambia solo; lo cambia el técnico.
 - Los tickets resueltos no se cierran solos; se hará con el worker (fase 3).
