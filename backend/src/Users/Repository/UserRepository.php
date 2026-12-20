@@ -203,7 +203,8 @@ final readonly class UserRepository
     }
 
     /**
-     * Cambia la contraseña e invalida todas las sesiones abiertas del usuario.
+     * Cambia la contraseña e invalida todas las sesiones abiertas del usuario
+     * y los enlaces de recuperación pendientes.
      *
      * @return int nueva session_version
      */
@@ -213,8 +214,18 @@ final readonly class UserRepository
             'UPDATE users SET password_hash = ?, password_changed_at = ?, updated_at = ?, session_version = session_version + 1 WHERE id = ?',
         );
         $statement->execute([$passwordHash, $now, $now, $id]);
+        $this->invalidatePasswordResets($id, $now);
 
         return $this->sessionVersion($id);
+    }
+
+    /**
+     * Anula los enlaces de recuperación pendientes del usuario (cambio de
+     * contraseña o de correo, desactivación).
+     */
+    public function invalidatePasswordResets(int $id, string $now): void
+    {
+        $this->pdo->prepare('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL')->execute([$now, $id]);
     }
 
     /**
@@ -240,14 +251,19 @@ final readonly class UserRepository
         $this->pdo->prepare('UPDATE users SET last_login_at = ? WHERE id = ?')->execute([$now, $id]);
     }
 
-    public function countActiveWithRole(Role $role): int
+    /**
+     * Cuenta los usuarios activos con el rol y BLOQUEA sus filas hasta el final
+     * de la transacción en curso: dos peticiones simultáneas no pueden retirar
+     * a la vez a los dos últimos administradores. Llamar dentro de una transacción.
+     */
+    public function lockActiveWithRole(Role $role): int
     {
         $statement = $this->pdo->prepare(
-            'SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id WHERE r.code = ? AND u.is_active = 1',
+            'SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE r.code = ? AND u.is_active = 1 FOR UPDATE',
         );
         $statement->execute([$role->value]);
 
-        return (int) $statement->fetchColumn();
+        return count($statement->fetchAll());
     }
 
     /**

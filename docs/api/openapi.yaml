@@ -145,7 +145,7 @@ paths:
     put:
       tags: [Autenticación]
       summary: Cambia la contraseña propia
-      description: Mantiene la sesión actual (con identificador nuevo) y cierra todas las demás.
+      description: Mantiene la sesión actual (con identificador nuevo), cierra todas las demás y anula los enlaces de recuperación pendientes. Los fallos de la contraseña actual cuentan para el límite de intentos del login.
       operationId: changePassword
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -164,6 +164,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/CsrfInvalid' }
         '422': { $ref: '#/components/responses/ValidationError' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /auth/password/forgot:
     post:

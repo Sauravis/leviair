@@ -42,7 +42,7 @@ Si algo falla, destruye la sesión y responde `401 session_expired`. Se incremen
 
 ### 5. Límite de intentos (tabla `login_attempts`)
 
-- Máximo **5 fallos por correo** y **20 por IP** en una ventana de 15 minutos. Al superarlo, `429 too_many_attempts` con `Retry-After`. Un inicio correcto reinicia el contador del correo.
+- Máximo **5 fallos por correo** y **20 por IP** en una ventana de 15 minutos. Al superarlo, `429 too_many_attempts` con `Retry-After`. Un inicio correcto reinicia el contador del correo. Los fallos al introducir la contraseña actual en «Mi cuenta» cuentan igual que los del login, para que una sesión robada no permita adivinarla sin límite.
 - Se guarda en MySQL, sin Redis: el volumen es pequeño y basta con un índice por `(email, created_at)` y `(ip, created_at)`. Si se incorpora Redis, solo cambia `LoginThrottle`.
 - La IP es `REMOTE_ADDR`. Nginx es el único punto de entrada, así que no se confía en `X-Forwarded-For`. En producción, detrás de un balanceador, habrá que configurar las IP de confianza (fase 7).
 
@@ -50,14 +50,16 @@ Si algo falla, destruye la sesión y responde `401 session_expired`. Se incremen
 
 - El token tiene 256 bits aleatorios. En la base de datos solo se guarda su **SHA-256**. Es válido 60 minutos, se usa una sola vez y se admiten como máximo 3 solicitudes por cuenta cada 15 minutos.
 - `POST /auth/password/forgot` responde siempre `202` con el mismo mensaje, para no revelar si el correo existe.
+- El token se reclama con un `UPDATE … WHERE used_at IS NULL` atómico: dos peticiones simultáneas con el mismo token no pueden usarlo ambas.
 - Al restablecerla se invalidan el token, los demás tokens pendientes y todas las sesiones del usuario.
+- Los tokens pendientes también se anulan cuando la contraseña cambia por otra vía (cambio propio o fijada por un administrador), cuando cambia el correo de la cuenta y cuando se desactiva.
 - El correo se envía con `symfony/mailer` a través de la interfaz `Mailer`: Mailpit en desarrollo e `InMemoryMailer` en las pruebas. En la fase 3 el envío pasará al worker.
 
 ### 7. Autorización por permisos
 
 - Tablas `roles`, `permissions` y `role_permission`. El código **solo comprueba permisos** (`RequirePermission::anyOf(...)` en las rutas y `can()` en la SPA), nunca nombres de rol. Así, añadir un rol o cambiar sus permisos no exige tocar código.
 - La SPA oculta lo que no se puede usar, pero eso es solo comodidad: la API vuelve a comprobarlo en cada petición, y las pruebas de API recorren la matriz rol × endpoint.
-- Hay reglas de negocio que protegen la administración: debe quedar al menos un administrador activo; nadie puede cambiar su propio rol ni desactivarse; y las acciones de seguridad sobre la propia cuenta van por «Mi cuenta».
+- Hay reglas de negocio que protegen la administración: debe quedar al menos un administrador activo (se comprueba dentro de la transacción con `SELECT … FOR UPDATE`, sin carreras entre peticiones simultáneas); nadie puede cambiar su propio rol ni desactivarse; y las acciones de seguridad sobre la propia cuenta van por «Mi cuenta».
 
 ### 8. Validación de entrada con un componente propio (`Shared\Http\Input`)
 

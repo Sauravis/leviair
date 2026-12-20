@@ -104,7 +104,13 @@ final readonly class AuthService
     ): void {
         $account = $this->users->findForLogin($user->email) ?? throw ApiException::unauthenticated();
 
+        // Con una sesión robada no se puede adivinar la contraseña actual sin límite:
+        // los fallos cuentan para el mismo control de intentos que el login.
+        $this->throttle->assertNotLocked($user->email, $client->ip);
+
         if (!$this->hasher->verify($currentPassword, $account['password_hash'])) {
+            $this->throttle->recordFailure($user->email, $client->ip);
+
             throw ApiException::validation(['currentPassword' => 'La contraseña actual no es correcta.']);
         }
 

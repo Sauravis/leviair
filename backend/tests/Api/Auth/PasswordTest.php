@@ -133,9 +133,96 @@ final class PasswordTest extends ApiTestCase
     }
 
     #[Test]
+    public function limita_los_intentos_de_adivinar_la_contrasena_actual(): void
+    {
+        $this->actingAs('user');
+        // El contador por correo cuenta los fallos posteriores al último inicio correcto.
+        $this->clock->advance(1);
+
+        for ($i = 0; $i < 5; ++$i) {
+            $this->assertFieldError($this->request('PUT', '/api/v1/auth/password', ['currentPassword' => "no-es-la-mia-{$i}", 'newPassword' => self::NEW_PASSWORD]), 'currentPassword');
+        }
+
+        // Bloqueado incluso con la contraseña correcta.
+        $this->assertError($this->request('PUT', '/api/v1/auth/password', ['currentPassword' => self::PASSWORD, 'newPassword' => self::NEW_PASSWORD]), 429, 'too_many_attempts');
+    }
+
+    #[Test]
+    public function cambiar_la_propia_contrasena_anula_los_enlaces_pendientes(): void
+    {
+        $email = $this->emailOf($this->createUser());
+        $token = $this->requestResetToken($email);
+
+        $this->loginAs($email);
+        self::assertSame(204, $this->request('PUT', '/api/v1/auth/password', ['currentPassword' => self::PASSWORD, 'newPassword' => self::NEW_PASSWORD])->getStatusCode());
+
+        $this->newBrowser();
+        $this->assertResetTokenRejected($token);
+    }
+
+    #[Test]
+    public function la_contrasena_fijada_por_un_administrador_anula_los_enlaces_pendientes(): void
+    {
+        $userId = $this->createUser();
+        $token = $this->requestResetToken($this->emailOf($userId));
+
+        $this->actingAs('admin');
+        self::assertSame(204, $this->request('PUT', "/api/v1/users/{$userId}/password", ['password' => self::NEW_PASSWORD])->getStatusCode());
+
+        $this->newBrowser();
+        $this->assertResetTokenRejected($token);
+    }
+
+    #[Test]
+    public function cambiar_el_correo_o_desactivar_la_cuenta_anula_los_enlaces_pendientes(): void
+    {
+        $renamed = $this->createUser();
+        $renamedToken = $this->requestResetToken($this->emailOf($renamed));
+        $deactivated = $this->createUser();
+        $deactivatedToken = $this->requestResetToken($this->emailOf($deactivated));
+
+        $this->actingAs('admin');
+        self::assertSame(200, $this->request('PATCH', "/api/v1/users/{$renamed}", ['email' => 'nuevo-correo@leviair.test'])->getStatusCode());
+        self::assertSame(200, $this->request('PATCH', "/api/v1/users/{$deactivated}", ['isActive' => false])->getStatusCode());
+        // Al reactivarla, el enlace antiguo no revive.
+        self::assertSame(200, $this->request('PATCH', "/api/v1/users/{$deactivated}", ['isActive' => true])->getStatusCode());
+
+        $this->newBrowser();
+        $this->assertResetTokenRejected($renamedToken);
+        $this->assertResetTokenRejected($deactivatedToken);
+    }
+
+    #[Test]
+    public function editar_otros_datos_no_anula_los_enlaces_pendientes(): void
+    {
+        $userId = $this->createUser();
+        $token = $this->requestResetToken($this->emailOf($userId));
+
+        $this->actingAs('admin');
+        self::assertSame(200, $this->request('PATCH', "/api/v1/users/{$userId}", ['name' => 'Nombre Cambiado', 'email' => $this->emailOf($userId)])->getStatusCode());
+
+        $this->newBrowser();
+        self::assertSame(204, $this->request('POST', '/api/v1/auth/password/reset', ['token' => $token, 'password' => self::NEW_PASSWORD])->getStatusCode());
+    }
+
+    #[Test]
     public function rechaza_tokens_con_formato_incorrecto(): void
     {
         $this->assertError($this->request('POST', '/api/v1/auth/password/reset', ['token' => 'abc', 'password' => self::NEW_PASSWORD]), 422, 'invalid_reset_token');
+    }
+
+    private function requestResetToken(string $email): string
+    {
+        $sent = count($this->mailer->sent);
+        self::assertSame(202, $this->request('POST', '/api/v1/auth/password/forgot', ['email' => $email])->getStatusCode());
+        self::assertCount($sent + 1, $this->mailer->sent);
+
+        return $this->tokenFrom($this->mailer->sent[$sent]['body']);
+    }
+
+    private function assertResetTokenRejected(string $token): void
+    {
+        $this->assertError($this->request('POST', '/api/v1/auth/password/reset', ['token' => $token, 'password' => 'Una.Clave.Distinta.42']), 422, 'invalid_reset_token');
     }
 
     private function tokenFrom(string $body): string

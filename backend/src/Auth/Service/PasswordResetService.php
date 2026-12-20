@@ -108,6 +108,7 @@ final readonly class PasswordResetService
             throw ApiException::invalidResetToken();
         }
 
+        $resetId = (int) $reset['id'];
         $userId = (int) $reset['user_id'];
         $email = (string) $reset['email'];
 
@@ -116,10 +117,17 @@ final readonly class PasswordResetService
             throw ApiException::validation(['password' => $violation]);
         }
 
-        $this->transactions->run(function () use ($userId, $email, $newPassword, $now, $client): void {
+        $this->transactions->run(function () use ($resetId, $userId, $email, $newPassword, $now, $client): void {
+            // Se reclama el token de forma atómica: si dos peticiones usan el mismo
+            // token a la vez, solo una lo consigue.
+            $claim = $this->pdo->prepare('UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL');
+            $claim->execute([$now, $resetId]);
+            if ($claim->rowCount() !== 1) {
+                throw ApiException::invalidResetToken();
+            }
+
+            // Cambia la contraseña, revoca las sesiones y anula los demás enlaces pendientes.
             $this->users->updatePassword($userId, $this->hasher->hash($newPassword), $now);
-            $this->pdo->prepare('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL')
-                ->execute([$now, $userId]);
             // Quien controla el correo ha demostrado ser el titular: se levanta el bloqueo por intentos.
             $this->throttle->recordSuccess($email, $client->ip);
             $this->audit->record($userId, 'auth.password_reset', 'user', $userId, $client);

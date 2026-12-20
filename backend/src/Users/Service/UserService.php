@@ -160,9 +160,7 @@ final readonly class UserService
         $input->validate();
 
         $removingAdmin = $currentRole['code'] === Role::Admin->value && $current['isActive'] === true && ($roleChanged || $deactivating);
-        if ($removingAdmin && $this->users->countActiveWithRole(Role::Admin) <= 1) {
-            throw ApiException::conflict('last_admin', 'Debe quedar al menos un administrador activo.');
-        }
+        $emailChanged = $email !== null && $email !== $current['email'];
 
         $fields = array_filter([
             'name' => $name,
@@ -181,7 +179,12 @@ final readonly class UserService
             $fields['phone'] = null;
         }
 
-        $this->transactions->run(function () use ($actor, $client, $id, $fields, $groupIds, $roleChanged, $deactivating, $current): void {
+        $this->transactions->run(function () use ($actor, $client, $id, $fields, $groupIds, $roleChanged, $deactivating, $removingAdmin, $emailChanged, $current): void {
+            // Dentro de la transacción y con bloqueo: sin carreras entre dos administradores.
+            if ($removingAdmin && $this->users->lockActiveWithRole(Role::Admin) <= 1) {
+                throw ApiException::conflict('last_admin', 'Debe quedar al menos un administrador activo.');
+            }
+
             if ($fields !== []) {
                 $this->users->update($id, $fields + ['updated_at' => $this->now()]);
             }
@@ -190,6 +193,11 @@ final readonly class UserService
             }
             if ($roleChanged || $deactivating) {
                 $this->users->bumpSessionVersion($id);
+            }
+            // Un enlace de recuperación enviado al correo anterior, o antes de
+            // desactivar la cuenta, no debe seguir sirviendo.
+            if ($emailChanged || $deactivating) {
+                $this->users->invalidatePasswordResets($id, $this->now());
             }
 
             $after = $this->get($id);
