@@ -153,9 +153,17 @@ final class SlaTest extends TicketApiTestCase
     #[Test]
     public function los_usuarios_no_tienen_bandejas_ni_filtros_sla(): void
     {
+        $answered = $this->ticketOpenedBy($this->user);
+        $this->as($this->technician);
+        $this->request('POST', "/api/v1/tickets/{$answered}/comments", ['body' => 'Lo miro.']);
+        $unanswered = $this->ticketOpenedBy($this->user);
+        $this->clock->advance(5 * 3600);
         $this->as($this->user);
 
         $this->assertError($this->request('GET', '/api/v1/tickets/queues'), 403, 'forbidden');
+        // El filtro por SLA se ignora: no permite deducir qué tickets propios han incumplido.
+        self::assertEqualsCanonicalizing([$answered, $unanswered], $this->listIds('/api/v1/tickets?sla=breached'));
+        self::assertSame([$unanswered, $answered], $this->listIds('/api/v1/tickets?sort=due'));
     }
 
     #[Test]

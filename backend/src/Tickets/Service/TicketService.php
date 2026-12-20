@@ -70,6 +70,15 @@ final readonly class TicketService
      */
     public function search(TicketActor $actor, array $filters, Pagination $pagination): array
     {
+        // El SLA es información interna del soporte: quien no atiende tickets no puede
+        // deducirlo filtrando u ordenando por vencimiento.
+        if (!$actor->isHandler()) {
+            unset($filters['sla']);
+            if (($filters['sort'] ?? null) === 'due') {
+                unset($filters['sort']);
+            }
+        }
+
         return $this->tickets->search($actor, $filters, $pagination, $this->clock->now());
     }
 
