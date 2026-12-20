@@ -61,7 +61,7 @@ final class AssetAuthorizationTest extends AssetApiTestCase
     #[Test]
     public function el_coste_y_el_proveedor_solo_los_ve_quien_gestiona_el_inventario(): void
     {
-        $id = $this->assetCreatedByAdmin(['cost' => 1099.9, 'supplier' =>'Distribuciones Norte']);
+        $id = $this->assetCreatedByAdmin(['cost' => 1099.9, 'supplier' => 'Distribuciones Norte']);
         self::assertSame(200, $this->request('PATCH', "/api/v1/assets/{$id}", ['cost' => 1200, 'supplier' => 'Otro proveedor'])->getStatusCode());
 
         $this->as($this->supervisor);
