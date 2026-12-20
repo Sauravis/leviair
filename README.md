@@ -128,11 +128,11 @@ La CI de GitHub Actions ejecuta en cada PR los controles de backend y frontend y
 
 | Comprobación | Cobertura |
 |---|---|
-| PHPUnit | 236 pruebas: unitarias, de integración (incluida la concurrencia de la cola con dos conexiones MySQL) y de API contra MySQL real. 90 % de líneas del backend |
+| PHPUnit | 297 pruebas: unitarias, de integración (incluida la concurrencia de la cola y del inventario con dos conexiones MySQL) y de API contra MySQL real. 90 % de líneas del backend |
 | Análisis estático y estilo | PHPStan nivel 8 y PHP-CS-Fixer |
-| Vitest + MSW | 74 pruebas de componentes y flujos |
+| Vitest + MSW | 86 pruebas de componentes y flujos |
 | Frontend | TypeScript estricto, ESLint y build de producción |
-| Playwright | 11 escenarios extremo a extremo contra Docker, entre ellos el ciclo completo de un ticket, la reactivación, el reparto automático y el correo entregado por el worker |
+| Playwright | 14 escenarios extremo a extremo contra Docker, entre ellos el ciclo completo de un ticket, la reactivación, el reparto automático, el correo entregado por el worker y la entrega de un equipo con su vínculo a un ticket |
 | Dependencias | `composer audit` y `npm audit` |
 
 ```bash
@@ -157,7 +157,7 @@ Sin `make` (por ejemplo, en Windows), consulta los equivalentes en [docs/desarro
 
 ```
 leviair/
-├── backend/     API REST (Slim 4): config/, src/ (Auth, Users, Tickets, Sla, Queue, Worker, Notifications), tests/, database/
+├── backend/     API REST (Slim 4): config/, src/ (Auth, Users, Tickets, Sla, Queue, Worker, Notifications, Assets), tests/, database/
 ├── frontend/    SPA (React): src/app, src/features, src/components, src/api y e2e/ (Playwright)
 ├── docker/      Configuración de Nginx, PHP, MySQL y Node
 ├── docs/        ADR, OpenAPI, fases, guía de desarrollo y capturas

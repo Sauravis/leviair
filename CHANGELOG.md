@@ -10,6 +10,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 - **Asignaciones:** entrega, cambio de responsable y devolución, con notas y cambio de ubicación opcional; historial completo de entregas por activo. Página **Mis equipos** (`/mis-equipos`) para cualquier usuario y tarjeta de equipos en la ficha de cada usuario.
 - **Reparaciones:** el soporte técnico envía equipos a reparación y los da por reparados (vuelven a su responsable, si lo tienen).
 - **Ubicaciones y categorías de activos** (`/ubicaciones`, `/categorias-activos`) para la administración. No se pueden borrar si tienen activos (`409 catalog_in_use`); se desactivan.
+- El coste y el proveedor solo los ve quien gestiona el inventario (`assets.manage`).
 - **Línea de tiempo** de cada activo, de solo lectura, con autor y fecha de cada cambio; también en la auditoría.
 - **Activos en los tickets:** el solicitante indica sus equipos al abrir un ticket y el soporte vincula o desvincula activos (hasta 10) desde la ficha. El activo muestra solo los tickets que el usuario puede ver, y el solicitante ve solo los datos básicos de sus equipos vinculados. Los vínculos quedan en el historial del ticket.
 - Permisos `assets.view` y `assets.repair` (técnico, supervisor y administrador), `assets.manage` (supervisor y administrador) y `asset_catalogs.manage` (administrador).

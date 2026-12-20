@@ -115,6 +115,8 @@ Para vincular hace falta poder clasificar el ticket y tener `assets.view`. Al ab
 
 `GET /assets/mine` solo necesita sesión: cada persona ve sus propios equipos, sin coste, proveedor ni notas.
 
+El coste y el proveedor son datos de gestión: la ficha solo los incluye con `assets.manage`, y para el resto la línea de tiempo registra que cambiaron sin mostrar sus valores. No es un permiso nuevo, sino una regla de presentación sobre uno existente.
+
 ## Alternativas descartadas
 
 - **Estado derivado solo del historial (event sourcing):** se descarta por su complejidad. Las consultas de listado y los filtros serían más caros y no aporta nada al alcance.
@@ -132,5 +134,4 @@ Para vincular hace falta poder clasificar el ticket y tener `assets.view`. Al ab
   - ningún dato de tickets se filtra a través del inventario.
 - **Negativas:**
   - para ver en qué tickets aparece un activo hay que mirar su ficha, porque su línea de tiempo no lo muestra;
-  - desactivar un usuario no devuelve automáticamente sus equipos, así que la devolución es manual;
-  - el coste y el proveedor los ve todo el que tiene `assets.view`, no solo la gestión.
+  - desactivar un usuario no devuelve automáticamente sus equipos, así que la devolución es manual.

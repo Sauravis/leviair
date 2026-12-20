@@ -103,8 +103,9 @@ function AssetData({ asset, onFeedback }: { asset: Asset; onFeedback: (feedback:
     [es.assets.assignee, asset.assignee ? `${asset.assignee.name}${asset.assignedAt ? ` · ${formatDateTime(asset.assignedAt)}` : ''}` : es.assets.noAssignee],
     [es.assets.location, asset.location?.name ?? es.assets.noLocation],
     [es.assets.purchaseDate, formatDate(asset.purchaseDate) ?? '—'],
-    [es.assets.supplier, asset.supplier ?? '—'],
-    [es.assets.cost, formatCost(asset.cost) ?? '—'],
+    // El coste y el proveedor solo llegan a quien gestiona el inventario.
+    ...(asset.supplier !== undefined ? [[es.assets.supplier, asset.supplier ?? '—'] satisfies [string, ReactNode]] : []),
+    ...(asset.cost !== undefined ? [[es.assets.cost, formatCost(asset.cost) ?? '—'] satisfies [string, ReactNode]] : []),
     [es.assets.warrantyEnd, formatDate(asset.warrantyEnd) ?? '—'],
     [es.assets.createdBy, `${asset.createdBy.name} · ${formatDateTime(asset.createdAt) ?? ''}`],
   ];
@@ -204,7 +205,8 @@ function AssetHistory({ entries }: { entries: AssetHistoryEntry[] }) {
             <p>
               <strong className="font-medium text-slate-900">{entry.author?.name ?? es.tickets.system}</strong>{' '}
               {es.assets.history.fields[entry.field] ?? entry.field}
-              {!NO_VALUES.has(entry.field) && (
+              {/* Sin valores: campos de texto largo, o datos de compra ocultos para este usuario. */}
+              {!NO_VALUES.has(entry.field) && (entry.oldValue !== null || entry.newValue !== null) && (
                 <>
                   : {historyValue(entry, entry.oldValue)} → <span className="font-medium text-slate-900">{historyValue(entry, entry.newValue)}</span>
                 </>

@@ -71,6 +71,10 @@ Además:
 - **En la ficha del activo** aparecen solo los tickets que el usuario puede ver, con la misma regla que el listado de tickets.
 - **El solicitante** ve de sus activos vinculados solo el código, el tipo, el fabricante y el modelo.
 
+### Datos de compra
+
+El coste y el proveedor solo los ve quien gestiona el inventario (`assets.manage`). El técnico consulta la ficha sin esos campos, y en la línea de tiempo ve que cambiaron, pero no sus valores. La fecha de compra y la garantía siguen visibles, porque las necesita para tramitar reparaciones.
+
 ## Roles y permisos
 
 | Acción | Usuario | Técnico | Supervisor | Administrador |
@@ -146,7 +150,7 @@ docker compose exec -T php php bin/console app:demo-reset --force
 
 | Suite | Pruebas | Resultado |
 |---|---|---|
-| Backend: Unit, Integration y Api (PHPUnit 12.5) | 296 pruebas (60 nuevas) | ✅ |
+| Backend: Unit, Integration y Api (PHPUnit 12.5) | 297 pruebas (61 nuevas) | ✅ |
 | Cobertura de líneas del backend (`src/`) | 90,3 % (inventario entre 89 y 100 %) | ✅ |
 | PHPStan nivel 8 y PHP-CS-Fixer | 0 errores | ✅ |
 | Frontend: Vitest + MSW | 86 pruebas (12 nuevas) | ✅ |
@@ -182,6 +186,7 @@ Qué cubren las pruebas de backend:
   - borrado bloqueado con activos, también retirados;
   - categorías y ubicaciones inactivas rechazadas;
 - **historial:** cada operación deja su entrada en la línea de tiempo y en la auditoría;
+- **datos de compra:** el técnico no recibe el coste ni el proveedor, ni en la ficha, ni en la línea de tiempo, ni en el listado;
 - **permisos revocados:** quitar un permiso a un rol surte efecto en la siguiente petición;
 - **tickets:**
   - vincular y desvincular, duplicados, retirados, máximo de 10 y ticket cerrado;
@@ -211,6 +216,8 @@ Escenarios extremo a extremo nuevos:
 | Carreras | Hay bloqueo de fila del activo (y del ticket antes que del activo) en cada cambio, e índices únicos con traducción del error `1062` |
 | CSRF y sesión | Las rutas nuevas heredan la sesión, el token CSRF y la comprobación de `Origin` |
 | Datos de «Mis equipos» | Se devuelven sin coste, proveedor ni notas |
+| Coste y proveedor | Solo con `assets.manage`, en la ficha y en los valores de la línea de tiempo (corregido en la revisión final; antes los veía todo el que tenía `assets.view`) |
+| Propiedad al abrir un ticket | Dentro de la transacción se vuelve a comprobar que el equipo sigue asignado a quien abre el ticket, para cubrir un cambio de responsable simultáneo |
 
 ## Limitaciones conocidas
 
@@ -219,6 +226,5 @@ Escenarios extremo a extremo nuevos:
 - **Avisos:** no hay notificaciones de inventario, como entregas o fin de garantía.
 - **Tickets en la línea de tiempo:** por diseño, los vínculos con tickets no aparecen en la línea de tiempo del activo. Se consultan en «Tickets relacionados».
 - **Máximo por ticket:** un ticket admite como máximo 10 activos.
-- **Coste y proveedor:** el coste y el proveedor los ve todo el que tiene `assets.view`, no solo la gestión.
 - **Catálogo borrado durante un cambio:** si una ubicación o categoría se borra justo mientras se asigna a un activo, la clave externa impide el dato incoherente, pero la petición perdedora recibe un error genérico en vez de uno de validación.
 - **Ubicaciones planas:** las ubicaciones no tienen jerarquía.

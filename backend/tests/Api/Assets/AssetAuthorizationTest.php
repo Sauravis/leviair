@@ -59,6 +59,43 @@ final class AssetAuthorizationTest extends AssetApiTestCase
     }
 
     #[Test]
+    public function el_coste_y_el_proveedor_solo_los_ve_quien_gestiona_el_inventario(): void
+    {
+        $id = $this->assetCreatedByAdmin(['cost' => 1099.9, 'supplier' =>'Distribuciones Norte']);
+        self::assertSame(200, $this->request('PATCH', "/api/v1/assets/{$id}", ['cost' => 1200, 'supplier' => 'Otro proveedor'])->getStatusCode());
+
+        $this->as($this->supervisor);
+        $managed = $this->asset($id);
+        self::assertEquals(1200, $managed['cost']);
+        self::assertSame('Otro proveedor', $managed['supplier']);
+
+        // El técnico consulta la ficha sin los datos de compra, tampoco en la línea de tiempo.
+        $this->as($this->technician);
+        $response = $this->request('GET', "/api/v1/assets/{$id}");
+        $body = (string) $response->getBody();
+        $detail = $this->data($response);
+        self::assertArrayNotHasKey('cost', $detail);
+        self::assertArrayNotHasKey('supplier', $detail);
+        self::assertArrayHasKey('purchaseDate', $detail);
+        self::assertStringNotContainsString('Distribuciones Norte', $body);
+        self::assertStringNotContainsString('Otro proveedor', $body);
+        self::assertStringNotContainsString('1099', $body);
+        self::assertStringNotContainsString('1200', $body);
+
+        $history = $detail['history'];
+        self::assertIsArray($history);
+        $purchase = array_values(array_filter($history, static fn(mixed $entry): bool => is_array($entry) && in_array($entry['field'], ['cost', 'supplier'], true)));
+        self::assertCount(2, $purchase);
+        foreach ($purchase as $entry) {
+            self::assertNull($entry['oldValue']);
+            self::assertNull($entry['newValue']);
+        }
+
+        // Ni en el listado.
+        self::assertStringNotContainsString('Distribuciones Norte', (string) $this->request('GET', '/api/v1/assets')->getBody());
+    }
+
+    #[Test]
     public function la_supervision_gestiona_el_inventario_pero_no_sus_catalogos(): void
     {
         $this->as($this->supervisor);

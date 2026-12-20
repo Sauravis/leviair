@@ -45,6 +45,9 @@ final readonly class AssetService
 
     private const string CODE_PATTERN = '/^[A-Z0-9][A-Z0-9._\/-]*$/';
 
+    /** Datos de compra que solo ve quien gestiona el inventario (ficha y línea de tiempo). */
+    private const array PURCHASE_FIELDS = ['cost', 'supplier'];
+
     /** Campos editables: nombre en la API => columna. */
     private const array FIELDS = [
         'code' => 'code',
@@ -93,10 +96,21 @@ final readonly class AssetService
         $asset = $this->assets->find($id) ?? throw self::notFound();
         $detail = $this->assets->detail($id) ?? throw self::notFound();
         $manage = $actor->can(Permission::ASSETS_MANAGE);
+        $history = $this->assets->history($id);
+        if (!$manage) {
+            // El coste y el proveedor son datos de gestión: ni en la ficha ni en el historial.
+            foreach (self::PURCHASE_FIELDS as $field) {
+                unset($detail[$field]);
+            }
+            $history = array_map(
+                static fn(array $entry): array => in_array($entry['field'], self::PURCHASE_FIELDS, true) ? ['oldValue' => null, 'newValue' => null] + $entry : $entry,
+                $history,
+            );
+        }
 
         return $detail + [
             'assignments' => $this->assets->assignments($id),
-            'history' => $this->assets->history($id),
+            'history' => $history,
             'tickets' => $this->tickets->forAsset(new TicketActor($actor, $this->people->groupIdsOf($actor->id)), $id),
             'allowed' => [
                 'edit' => $manage && !$asset->isRetired(),

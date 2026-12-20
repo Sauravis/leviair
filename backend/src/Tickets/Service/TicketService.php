@@ -225,9 +225,10 @@ final readonly class TicketService
                 $this->tickets->addHistory($id, null, 'assignee', null, $this->people->userName($assigneeId), $at);
             }
             foreach ($assetIds as $assetId) {
-                // Bloqueado: no se puede retirar mientras se vincula.
+                // Bloqueado: no se puede retirar ni cambiar de manos mientras se vincula.
+                // Sin inventario, se repite la comprobación de que el equipo sigue siendo suyo.
                 $asset = $this->assets->lock($assetId);
-                if ($asset === null || $asset->isRetired()) {
+                if ($asset === null || $asset->isRetired() || (!$actor->user->can(Permission::ASSETS_VIEW) && $asset->assigneeId !== $actor->id())) {
                     throw ApiException::validation(['assetIds' => 'Alguno de los equipos ya no está disponible.']);
                 }
                 $this->assets->link($id, $assetId, $actor->id(), $at);

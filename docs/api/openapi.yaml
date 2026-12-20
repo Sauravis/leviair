@@ -2197,12 +2197,13 @@ components:
       allOf:
         - $ref: "#/components/schemas/AssetSummary"
         - type: object
-          required: [description, purchaseDate, supplier, cost, notes, assignedAt, createdBy, createdAt, retiredAt, assignments, history, tickets, allowed]
+          description: "`supplier` y `cost` solo se entregan a quien tiene `assets.manage`; para el resto tampoco aparecen sus valores en `history`."
+          required: [description, purchaseDate, notes, assignedAt, createdBy, createdAt, retiredAt, assignments, history, tickets, allowed]
           properties:
             description: { type: [string, "null"] }
             purchaseDate: { type: [string, "null"], format: date }
-            supplier: { type: [string, "null"] }
-            cost: { type: [number, "null"], description: "Euros, dos decimales." }
+            supplier: { type: [string, "null"], description: "Solo con `assets.manage`." }
+            cost: { type: [number, "null"], description: "Euros, dos decimales. Solo con `assets.manage`." }
             notes: { type: [string, "null"] }
             assignedAt: { type: [string, "null"], format: date-time }
             createdBy: { $ref: "#/components/schemas/Reference" }
@@ -2225,7 +2226,7 @@ components:
                   returnNotes: { type: [string, "null"] }
             history:
               type: array
-              description: "Línea de tiempo de solo lectura. La descripción y las notas se registran sin su contenido."
+              description: "Línea de tiempo de solo lectura. La descripción y las notas se registran sin su contenido; el coste y el proveedor, sin valores para quien no tiene `assets.manage`."
               items:
                 type: object
                 properties:

@@ -198,8 +198,14 @@ describe('Inventario', () => {
   it('el técnico solo registra reparaciones y ve los tickets que puede consultar', async () => {
     mockSession('technician');
     let sent: unknown = null;
-    serveAsset(
-      makeAsset({
+    // La API no entrega a un técnico el coste ni el proveedor, tampoco en el historial.
+    const withoutPurchase: Asset = makeAsset({
+      history: [{ id: 2, author: { id: 4, name: 'Ana Administradora' }, field: 'cost', oldValue: null, newValue: null, createdAt: '2026-12-20T11:00:00Z' }],
+    });
+    delete withoutPurchase.cost;
+    delete withoutPurchase.supplier;
+    serveAsset({
+        ...withoutPurchase,
         status: 'assigned',
         assignee: { id: 1, name: 'Ulises' },
         allowed: { edit: false, assign: false, return: false, statuses: ['in_repair'] },
@@ -223,8 +229,7 @@ describe('Inventario', () => {
             closedAt: null,
           },
         ],
-      }),
-    );
+    });
     server.use(
       http.post('/api/v1/assets/7/status', async ({ request }) => {
         sent = await request.json();
@@ -239,6 +244,9 @@ describe('Inventario', () => {
     expect(screen.queryByRole('button', { name: 'Editar datos' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Entregar|Cambiar de responsable/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retirar' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Proveedor')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Coste/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/→/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Enviar a reparación' }));
     await waitFor(() => {

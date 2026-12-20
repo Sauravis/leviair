@@ -59,8 +59,10 @@ export interface AssetAllowed {
 export interface Asset extends AssetSummary {
   description: string | null;
   purchaseDate: string | null;
-  supplier: string | null;
-  cost: number | null;
+  /** Solo para quien gestiona el inventario (assets.manage). */
+  supplier?: string | null;
+  /** Solo para quien gestiona el inventario (assets.manage). */
+  cost?: number | null;
   notes: string | null;
   assignedAt: string | null;
   createdBy: Reference;
