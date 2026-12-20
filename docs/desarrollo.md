@@ -12,9 +12,29 @@
 cp .env.example .env
 ```
 
-Cambia como mínimo `DB_PASSWORD` y `DB_ROOT_PASSWORD`. El archivo `.env` está en `.gitignore` y **nunca** debe subirse al repositorio.
+Cambia como mínimo `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `DB_APP_PASSWORD` y `DB_RETENTION_PASSWORD`. El archivo `.env` está en `.gitignore` y **nunca** debe subirse al repositorio.
 
 > El script de MySQL que crea la base de datos de pruebas solo se ejecuta la primera vez que se inicializa el volumen. Si cambias las credenciales después, ejecuta `docker compose down -v` (borra los datos locales) y vuelve a levantar el entorno.
+
+### Cuentas de MySQL
+
+Desde la fase 5 hay una cuenta por responsabilidad (detalle en el [ADR 0009](adr/0009-auditoria-protegida.md)):
+
+| Cuenta | Variables | Para qué |
+|---|---|---|
+| Propietaria | `DB_USERNAME`, `DB_PASSWORD` | Migraciones y `app:demo-reset` |
+| Aplicación | `DB_APP_USERNAME`, `DB_APP_PASSWORD` | API y worker: solo `SELECT`, `INSERT`, `UPDATE` y `DELETE` |
+| Retención | `DB_RETENTION_USERNAME`, `DB_RETENTION_PASSWORD` | Borrar entradas de auditoría caducadas (`AUDIT_RETENTION_DAYS`, 365 por defecto) |
+
+- `docker/mysql/provision-accounts.sh` crea las cuentas de la aplicación y de retención, concede sus permisos y protege `audit_logs` con dos triggers. Se ejecuta como `root` en el contenedor de MySQL: al iniciar el volumen y tras cada `make migrate` o `make migrate-test`. A mano: `make db-provision`.
+- Si dejas `DB_RETENTION_PASSWORD` vacía, la purga de la auditoría se omite (con un aviso en los logs del worker).
+
+**Volumen creado antes de la fase 5.** Añade las variables nuevas a tu `.env` (mira `.env.example`) y ejecuta:
+
+```bash
+docker compose up -d --wait   # recrea los contenedores con las variables nuevas
+make migrate migrate-test     # migra y aprovisiona las dos bases de datos
+```
 
 ## 3. Servicios
 
@@ -45,8 +65,9 @@ Todos los puertos se publican solo en `127.0.0.1`.
 | QA backend | `make qa-backend` | `docker compose exec -T php composer qa` |
 | QA frontend | `make qa-frontend` | `docker compose exec -T node sh -c "npm run typecheck && npm run lint && npm test && npm run build"` |
 | Corregir estilo PHP | `make fix` | `docker compose exec -T php composer cs:fix` |
-| Migraciones | `make migrate` | `docker compose exec php composer migrate` |
-| Migraciones (pruebas) | `make migrate-test` | `docker compose exec php composer migrate:test` |
+| Migraciones (y aprovisionar) | `make migrate` | `docker compose exec -T php composer migrate`, y después la fila siguiente |
+| Aprovisionar cuentas y triggers | `make db-provision` | `docker compose exec -T mysql sh /usr/local/bin/leviair-provision` |
+| Migraciones (pruebas) | `make migrate-test` | `docker compose exec -T php composer migrate:test`, y después aprovisionar |
 | Nueva migración | — | `docker compose exec php vendor/bin/phinx create NombreEnCamelCase` |
 | Datos de demostración | `make demo` | `docker compose exec -T php php bin/console app:demo-reset --force` |
 | Logs del worker | `make worker-logs` | `docker compose logs -f worker` |
@@ -102,6 +123,7 @@ docker compose exec node npm install paquete
 - `phpunit.xml` fuerza `APP_ENV=testing`. En ese entorno la aplicación usa **siempre** `DB_TEST_DATABASE`, nunca la base de datos de desarrollo.
 - Cobertura: `docker compose exec -T php composer test:coverage`. Objetivo mínimo: 80 % en `Service/` y `Domain/`.
 - `tests/Support/DatabaseTestCase` envuelve cada prueba en una transacción que se deshace al terminar, y ofrece ayudantes como `createUser('admin')`, `createGroup(...)` o `auditEntries()`.
+- **La auditoría no se puede borrar con la cuenta normal**, tampoco en `leviair_test`. Las pruebas que confirman datos fuera de una transacción y necesitan limpiar entradas usan `ConnectionFactory::create(DatabaseAccount::Retention)`, como `AuditProtectionTest`.
 - `tests/Support/ApiTestCase` simula un navegador con cookies y token CSRF automáticos: `actingAs('supervisor')`, `request('POST', '/users', [...])`, `newBrowser()` para una segunda sesión. El reloj se controla con `FrozenClock`.
 
 ### Frontend (`frontend/src/**/*.test.ts(x)`)
@@ -159,4 +181,7 @@ docker compose exec node npm install paquete
 | Vite muestra «Failed to resolve import» de un archivo que sí existe (Windows) | El polling perdió un archivo nuevo. Ejecuta `docker compose restart node`. |
 | «Demasiados intentos» al iniciar sesión en desarrollo | Espera 15 minutos o ejecuta `make demo` (vacía `login_attempts`). |
 | No llegan correos ni avisos SLA | Comprueba que el servicio `worker` está `healthy` (`docker compose ps`) y revisa sus logs. Los trabajos fallidos quedan en la tabla `jobs` con `status = failed` y el último error. |
+| `Access denied for user 'leviair_app'` o `/health` con la base de datos en `error` | Faltan las cuentas de la fase 5. Revisa las variables `DB_APP_*` y `DB_RETENTION_*` de `.env` y ejecuta `docker compose up -d --wait` y `make migrate migrate-test`. |
+| `SQLSTATE[45000]` al modificar o borrar `audit_logs` | Es la protección de la auditoría. Solo la cuenta de retención puede borrar entradas, y nadie puede modificarlas. |
+| Una migración falla con `1644` al actualizar filas de `audit_logs` | Es intencionado: ninguna cuenta puede modificar la auditoría. Resuelve los cambios de formato al leer, como los códigos antiguos en `AuditCatalog`. Si una migración vuelve a crear la tabla, aprovisiona después (`make migrate` ya lo hace) para recuperar los triggers y los permisos. |
 | Datos raros en la sesión tras `make demo` | Los usuarios se recrean. Cierra la sesión y vuelve a entrar con una cuenta de demostración. |
