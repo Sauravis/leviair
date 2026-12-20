@@ -7,7 +7,6 @@ namespace Leviair\Sla\Service;
 use Leviair\Audit\AuditLogger;
 use Leviair\Shared\Clock\Clock;
 use Leviair\Shared\Database\TransactionRunner;
-use Leviair\Shared\Http\ClientContext;
 use Leviair\Tickets\Repository\TicketRepository;
 use Leviair\Tickets\Service\TicketNotifier;
 use Leviair\Worker\ScheduledTask;
@@ -62,7 +61,7 @@ final readonly class SlaMonitor implements ScheduledTask
                     'resolution_breached_at' => $this->notifier->slaBreached($ticket, 'resolution'),
                 };
                 if ($alert !== 'resolution_warned_at') {
-                    $this->audit->record(null, 'ticket.sla_breached', 'ticket', $id, ClientContext::system(), null, [
+                    $this->audit->system('ticket.sla_breached', 'ticket', $id, null, [
                         'clock' => $alert === 'response_breached_at' ? 'response' : 'resolution',
                     ]);
                 }

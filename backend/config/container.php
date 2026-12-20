@@ -7,6 +7,7 @@ use Leviair\Queue\JobQueue;
 use Leviair\Shared\Clock\Clock;
 use Leviair\Shared\Clock\SystemClock;
 use Leviair\Shared\Config\AppEnvironment;
+use Leviair\Shared\Config\AuditSettings;
 use Leviair\Shared\Config\DatabaseSettings;
 use Leviair\Shared\Config\SessionSettings;
 use Leviair\Shared\Config\Settings;
@@ -40,6 +41,8 @@ return [
     DatabaseSettings::class => static fn(ContainerInterface $c): DatabaseSettings => $c->get(Settings::class)->database,
 
     SessionSettings::class => static fn(ContainerInterface $c): SessionSettings => $c->get(Settings::class)->session,
+
+    AuditSettings::class => static fn(ContainerInterface $c): AuditSettings => $c->get(Settings::class)->audit,
 
     ConnectionFactory::class => static fn(ContainerInterface $c): ConnectionFactory => new ConnectionFactory($c->get(DatabaseSettings::class)),
 

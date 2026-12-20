@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Leviair\Tests\Integration\Shared\Database;
 
+use Leviair\Shared\Config\DatabaseCredentials;
 use Leviair\Shared\Config\DatabaseSettings;
 use Leviair\Shared\Config\Settings;
 use Leviair\Shared\Database\ConnectionFactory;
@@ -49,7 +50,7 @@ final class ConnectionFactoryTest extends TestCase
     #[Test]
     public function la_sonda_detecta_la_base_de_datos_caida(): void
     {
-        $unreachable = new ConnectionFactory(new DatabaseSettings('127.0.0.1', 1, 'nada', 'nadie', 'x'));
+        $unreachable = new ConnectionFactory(new DatabaseSettings('127.0.0.1', 1, 'nada', new DatabaseCredentials('nadie', 'x'), new DatabaseCredentials('nadie', 'x'), null));
 
         self::assertFalse((new DatabaseProbe($unreachable, new NullLogger()))->isAvailable());
     }

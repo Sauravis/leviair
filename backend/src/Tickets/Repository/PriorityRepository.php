@@ -81,6 +81,25 @@ final readonly class PriorityRepository
         ], $rows === false ? [] : $rows->fetchAll()));
     }
 
+    /**
+     * Objetivos de una prioridad, con la fila bloqueada hasta el final de la transacción.
+     *
+     * @return array{id: int, code: string, responseMinutes: int, resolutionMinutes: int}|null
+     */
+    public function lockTargets(string $code): ?array
+    {
+        $statement = $this->pdo->prepare('SELECT id, code, response_minutes, resolution_minutes FROM priorities WHERE code = ? FOR UPDATE');
+        $statement->execute([$code]);
+        $row = $statement->fetch();
+
+        return is_array($row) ? [
+            'id' => (int) $row['id'],
+            'code' => (string) $row['code'],
+            'responseMinutes' => (int) $row['response_minutes'],
+            'resolutionMinutes' => (int) $row['resolution_minutes'],
+        ] : null;
+    }
+
     public function updateTargets(string $code, int $responseMinutes, int $resolutionMinutes): void
     {
         $this->pdo->prepare('UPDATE priorities SET response_minutes = ?, resolution_minutes = ? WHERE code = ?')

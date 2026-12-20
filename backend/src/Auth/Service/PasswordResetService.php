@@ -61,7 +61,8 @@ final readonly class PasswordResetService
                 $now->format('Y-m-d H:i:s'),
             ]);
 
-        $this->audit->record($account['id'], 'auth.password_reset_requested', 'user', $account['id'], $client);
+        // Cualquiera puede pedirlo para un correo: no se atribuye a la cuenta.
+        $this->audit->anonymous('auth.password_reset_requested', 'user', $account['id'], $client);
 
         $link = sprintf('%s/restablecer-contrasena?token=%s', $this->settings->appUrl, $token);
 

@@ -39,7 +39,7 @@ final readonly class CategoryService
 
         $id = $this->transactions->run(function () use ($actor, $client, $fields): int {
             $id = $this->categories->insert($fields['name'], $fields['description'], $fields['defaultGroupId'], $fields['isActive'], $this->now());
-            $this->audit->record($actor->id, 'category.created', 'ticket_category', $id, $client, null, $fields);
+            $this->audit->record($actor->id, 'ticket_category.created', 'ticket_category', $id, $client, null, $fields);
 
             return $id;
         });
@@ -57,7 +57,7 @@ final readonly class CategoryService
 
         $this->transactions->run(function () use ($actor, $client, $id, $fields, $current): void {
             $this->categories->update($id, $fields['name'], $fields['description'], $fields['defaultGroupId'], $fields['isActive'], $this->now());
-            $this->audit->record($actor->id, 'category.updated', 'ticket_category', $id, $client, self::auditView($current), $fields);
+            $this->audit->record($actor->id, 'ticket_category.updated', 'ticket_category', $id, $client, self::auditView($current), $fields);
         });
 
         return $this->category($id);
@@ -72,7 +72,7 @@ final readonly class CategoryService
 
         $this->transactions->run(function () use ($actor, $client, $id, $current): void {
             $this->categories->delete($id);
-            $this->audit->record($actor->id, 'category.deleted', 'ticket_category', $id, $client, self::auditView($current));
+            $this->audit->record($actor->id, 'ticket_category.deleted', 'ticket_category', $id, $client, self::auditView($current));
         });
     }
 

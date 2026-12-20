@@ -4,13 +4,18 @@ declare(strict_types=1);
 
 namespace Leviair\Tests\Integration\Worker;
 
+use Leviair\Audit\AuditRetention;
 use Leviair\Queue\JobQueue;
+use Leviair\Shared\Config\AuditSettings;
+use Leviair\Shared\Config\Settings;
+use Leviair\Shared\Database\ConnectionFactory;
 use Leviair\Shared\Database\TransactionRunner;
 use Leviair\Tests\Support\DatabaseTestCase;
 use Leviair\Tests\Support\FrozenClock;
 use Leviair\Worker\Housekeeping;
 use PDO;
 use PHPUnit\Framework\Attributes\Test;
+use Psr\Log\NullLogger;
 
 final class HousekeepingTest extends DatabaseTestCase
 {
@@ -37,7 +42,8 @@ final class HousekeepingTest extends DatabaseTestCase
         $job->execute(['failed', '2026-12-10 00:00:00', '2026-12-10 00:00:00', '2026-12-10 00:00:00']); // fallido reciente: se queda
         $job->execute(['pending', '2026-11-01 00:00:00', '2026-11-01 00:00:00', '2026-11-01 00:00:00']); // pendiente: nunca se borra
 
-        $task = new Housekeeping($this->pdo, new JobQueue($this->pdo, new TransactionRunner($this->pdo), $clock), $clock);
+        $retention = new AuditRetention(new ConnectionFactory(Settings::fromEnv()->database), new AuditSettings(365), new NullLogger());
+        $task = new Housekeeping($this->pdo, new JobQueue($this->pdo, new TransactionRunner($this->pdo), $clock), $retention, $clock);
 
         self::assertSame(3, $task->run());
         self::assertSame(1, $this->rows('login_attempts'));

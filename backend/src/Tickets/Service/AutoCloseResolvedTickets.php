@@ -7,7 +7,6 @@ namespace Leviair\Tickets\Service;
 use Leviair\Audit\AuditLogger;
 use Leviair\Shared\Clock\Clock;
 use Leviair\Shared\Database\TransactionRunner;
-use Leviair\Shared\Http\ClientContext;
 use Leviair\Tickets\Domain\TicketPolicy;
 use Leviair\Tickets\Domain\TicketStatus;
 use Leviair\Tickets\Repository\TicketRepository;
@@ -58,7 +57,7 @@ final readonly class AutoCloseResolvedTickets implements ScheduledTask
                 $at = $now->format('Y-m-d H:i:s');
                 $this->tickets->update($id, ['status' => TicketStatus::Closed->value, 'closed_at' => $at, 'updated_at' => $at]);
                 $this->tickets->addHistory($id, null, 'status', TicketStatus::Resolved->value, TicketStatus::Closed->value, $at);
-                $this->audit->record(null, 'ticket.auto_closed', 'ticket', $id, ClientContext::system(), ['status' => 'resolved'], ['status' => 'closed']);
+                $this->audit->system('ticket.auto_closed', 'ticket', $id, ['status' => 'resolved'], ['status' => 'closed']);
                 $this->notifier->autoClosed($ticket);
 
                 return 1;

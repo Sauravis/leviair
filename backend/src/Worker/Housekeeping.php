@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Leviair\Worker;
 
+use Leviair\Audit\AuditRetention;
 use Leviair\Queue\JobQueue;
 use Leviair\Shared\Clock\Clock;
 use PDO;
@@ -14,7 +15,8 @@ use PDO;
  * - login_attempts de más de 30 días (el límite de intentos solo mira 15 minutos;
  *   el resto se conserva un tiempo por si hay que investigar un ataque);
  * - tokens de recuperación caducados o usados hace más de un día;
- * - trabajos fallidos de la cola de más de 30 días.
+ * - trabajos fallidos de la cola de más de 30 días;
+ * - entradas de auditoría vencidas (AUDIT_RETENTION_DAYS), con la cuenta de retención.
  */
 final readonly class Housekeeping implements ScheduledTask
 {
@@ -25,6 +27,7 @@ final readonly class Housekeeping implements ScheduledTask
     public function __construct(
         private PDO $pdo,
         private JobQueue $queue,
+        private AuditRetention $auditRetention,
         private Clock $clock,
     ) {}
 
@@ -49,6 +52,9 @@ final readonly class Housekeeping implements ScheduledTask
         $resets = $this->pdo->prepare('DELETE FROM password_resets WHERE expires_at < ?');
         $resets->execute([$now->modify(sprintf('-%d hours', self::PASSWORD_RESETS_GRACE_HOURS))->format('Y-m-d H:i:s')]);
 
-        return $attempts->rowCount() + $resets->rowCount() + $this->queue->purgeFailed($now->modify(sprintf('-%d days', self::FAILED_JOBS_DAYS)));
+        return $attempts->rowCount()
+            + $resets->rowCount()
+            + $this->queue->purgeFailed($now->modify(sprintf('-%d days', self::FAILED_JOBS_DAYS)))
+            + $this->auditRetention->purge($now);
     }
 }

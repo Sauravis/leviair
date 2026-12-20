@@ -100,11 +100,17 @@ services:
       MYSQL_PASSWORD: ${DB_PASSWORD}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
       DB_TEST_DATABASE: ${DB_TEST_DATABASE}
+      # Cuentas que crea el aprovisionamiento (docker/mysql/provision-accounts.sh).
+      DB_APP_USERNAME: ${DB_APP_USERNAME:-leviair_app}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD}
+      DB_RETENTION_USERNAME: ${DB_RETENTION_USERNAME:-leviair_retention}
+      DB_RETENTION_PASSWORD: ${DB_RETENTION_PASSWORD}
     ports:
       - "127.0.0.1:${DB_FORWARD_PORT:-3307}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+      - ./docker/mysql/provision-accounts.sh:/usr/local/bin/leviair-provision:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
       interval: 5s

@@ -27,9 +27,9 @@ final class CategoryTest extends TicketApiTestCase
         self::assertSame('Telefonía', $updated['name']);
 
         self::assertSame(204, $this->request('DELETE', "/api/v1/ticket-categories/{$category['id']}")->getStatusCode());
-        self::assertCount(1, $this->auditEntries('category.created'));
-        self::assertCount(1, $this->auditEntries('category.updated'));
-        self::assertCount(1, $this->auditEntries('category.deleted'));
+        self::assertCount(1, $this->auditEntries('ticket_category.created'));
+        self::assertCount(1, $this->auditEntries('ticket_category.updated'));
+        self::assertCount(1, $this->auditEntries('ticket_category.deleted'));
     }
 
     #[Test]

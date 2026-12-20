@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Leviair\Shared\Config;
 
-use SensitiveParameter;
+use Leviair\Shared\Database\DatabaseAccount;
 
 final readonly class DatabaseSettings
 {
@@ -12,9 +12,10 @@ final readonly class DatabaseSettings
         public string $host,
         public int $port,
         public string $database,
-        public string $username,
-        #[SensitiveParameter]
-        public string $password,
+        public DatabaseCredentials $application,
+        public DatabaseCredentials $owner,
+        /** Sin configurar, el worker no purga la auditoría (y lo avisa en el log). */
+        public ?DatabaseCredentials $retention,
     ) {}
 
     public static function fromEnv(AppEnvironment $environment): self
@@ -24,13 +25,27 @@ final readonly class DatabaseSettings
             ? Env::string('DB_TEST_DATABASE', 'leviair_test')
             : Env::string('DB_DATABASE');
 
+        $retentionPassword = Env::get('DB_RETENTION_PASSWORD');
+
         return new self(
             host: Env::string('DB_HOST', 'mysql'),
             port: Env::int('DB_PORT', 3306),
             database: $database,
-            username: Env::string('DB_USERNAME'),
-            password: Env::string('DB_PASSWORD'),
+            application: new DatabaseCredentials(Env::string('DB_APP_USERNAME', 'leviair_app'), Env::string('DB_APP_PASSWORD')),
+            owner: new DatabaseCredentials(Env::string('DB_USERNAME'), Env::string('DB_PASSWORD')),
+            retention: $retentionPassword !== null && $retentionPassword !== ''
+                ? new DatabaseCredentials(Env::string('DB_RETENTION_USERNAME', 'leviair_retention'), $retentionPassword)
+                : null,
         );
+    }
+
+    public function credentials(DatabaseAccount $account): ?DatabaseCredentials
+    {
+        return match ($account) {
+            DatabaseAccount::Application => $this->application,
+            DatabaseAccount::Owner => $this->owner,
+            DatabaseAccount::Retention => $this->retention,
+        };
     }
 
     public function dsn(): string

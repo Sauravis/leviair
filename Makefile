@@ -1,5 +1,5 @@
 # Atajos de desarrollo. Equivalentes sin make en docs/desarrollo.md.
-.PHONY: help up down restart logs ps sh-php sh-node install migrate migrate-test test test-backend test-frontend qa qa-backend qa-frontend fix demo e2e worker-logs worker-once
+.PHONY: help up down restart logs ps sh-php sh-node install migrate migrate-test db-provision test test-backend test-frontend qa qa-backend qa-frontend fix demo e2e worker-logs worker-once
 
 DC = docker compose
 
@@ -36,11 +36,16 @@ install: ## Reinstala dependencias de backend y frontend
 	$(DC) exec php composer install
 	$(DC) exec node npm install
 
-migrate: ## Ejecuta migraciones en la base de datos de desarrollo
-	$(DC) exec php composer migrate
+migrate: ## Ejecuta migraciones en la base de datos de desarrollo y protege la auditoría
+	$(DC) exec -T php composer migrate
+	$(MAKE) db-provision
 
-migrate-test: ## Ejecuta migraciones en la base de datos de pruebas
-	$(DC) exec php composer migrate:test
+migrate-test: ## Ejecuta migraciones en la base de datos de pruebas y protege la auditoría
+	$(DC) exec -T php composer migrate:test
+	$(MAKE) db-provision
+
+db-provision: ## Crea las cuentas de MySQL de la aplicación y de retención, y los triggers de auditoría (como root)
+	$(DC) exec -T mysql sh /usr/local/bin/leviair-provision
 
 test: test-backend test-frontend ## Ejecuta todas las pruebas
 
@@ -62,7 +67,7 @@ fix: ## Corrige el estilo del código PHP automáticamente
 	$(DC) exec -T php composer cs:fix
 
 demo: ## Aplica migraciones y restablece los datos de demostración (BORRA usuarios, grupos y departamentos)
-	$(DC) exec -T php composer migrate
+	$(MAKE) migrate
 	$(DC) exec -T php php bin/console app:demo-reset --force
 
 PLAYWRIGHT_IMAGE = mcr.microsoft.com/playwright:v1.66.1-noble
