@@ -12,6 +12,7 @@ use Leviair\Shared\Http\Pagination;
 use Leviair\Tickets\Domain\TicketStatus;
 use Leviair\Tickets\Domain\TicketType;
 use Leviair\Tickets\Service\AttachmentService;
+use Leviair\Tickets\Service\TicketAssetService;
 use Leviair\Tickets\Service\TicketService;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -25,6 +26,7 @@ final readonly class TicketController
     public function __construct(
         private TicketService $tickets,
         private AttachmentService $attachments,
+        private TicketAssetService $ticketAssets,
     ) {}
 
     /** GET /tickets?search=&status=&priority=&type=&categoryId=&groupId=&assignee=&requester=&groups=&sla=&sort=&page=&perPage= */
@@ -151,6 +153,30 @@ final readonly class TicketController
             ->withHeader('Content-Disposition', sprintf('attachment; filename="%s"; filename*=UTF-8\'\'%s', $fallback, rawurlencode($file['name'])))
             ->withHeader('X-Content-Type-Options', 'nosniff')
             ->withBody(new Stream($handle));
+    }
+
+    /**
+     * POST /tickets/{id}/assets
+     *
+     * @param array{id: string} $args
+     */
+    public function linkAsset(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $ticket = $this->ticketAssets->link($this->actor($request), (int) $args['id'], Input::fromRequest($request), ClientContext::fromRequest($request));
+
+        return JsonResponder::send($response, ['data' => $ticket], 201);
+    }
+
+    /**
+     * DELETE /tickets/{id}/assets/{assetId}
+     *
+     * @param array{id: string, assetId: string} $args
+     */
+    public function unlinkAsset(ServerRequestInterface $request, ResponseInterface $response, array $args): ResponseInterface
+    {
+        $ticket = $this->ticketAssets->unlink($this->actor($request), (int) $args['id'], (int) $args['assetId'], ClientContext::fromRequest($request));
+
+        return JsonResponder::send($response, ['data' => $ticket]);
     }
 
     /** GET /tickets/queues: bandejas del personal de soporte con su número de tickets. */

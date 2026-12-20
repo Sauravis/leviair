@@ -140,6 +140,26 @@ final class TicketPolicyTest extends TestCase
         return new DateTimeImmutable('2026-12-21 10:00:00');
     }
 
+    #[Test]
+    public function vincula_activos_el_soporte_del_ticket_con_acceso_al_inventario(): void
+    {
+        $ticket = self::ticket();
+        $withInventory = self::actor(self::TECHNICIAN, Role::Technician, [Permission::TICKETS_HANDLE, Permission::ASSETS_VIEW], [self::GROUP]);
+        $otherGroup = self::actor(self::OTHER_TECHNICIAN, Role::Technician, [Permission::TICKETS_HANDLE, Permission::ASSETS_VIEW], [self::OTHER_GROUP]);
+        // Un permiso sin el otro no basta.
+        $withoutInventory = self::technician(self::TECHNICIAN, self::GROUP);
+        $requesterWithInventory = self::actor(self::REQUESTER, Role::User, [Permission::TICKETS_CREATE, Permission::ASSETS_VIEW], []);
+
+        self::assertTrue(TicketPolicy::canLinkAssets($withInventory, $ticket));
+        self::assertTrue(TicketPolicy::canSeeAssetDetails($withInventory, $ticket));
+        self::assertFalse(TicketPolicy::canLinkAssets($otherGroup, $ticket));
+        self::assertFalse(TicketPolicy::canLinkAssets($withoutInventory, $ticket));
+        self::assertFalse(TicketPolicy::canSeeAssetDetails($withoutInventory, $ticket));
+        self::assertFalse(TicketPolicy::canLinkAssets($requesterWithInventory, $ticket));
+        self::assertFalse(TicketPolicy::canSeeAssetDetails($requesterWithInventory, $ticket));
+        self::assertFalse(TicketPolicy::canLinkAssets($withInventory, self::ticket(TicketStatus::Closed, assigneeId: self::TECHNICIAN)));
+    }
+
     private static function ticket(
         TicketStatus $status = TicketStatus::New,
         ?int $assigneeId = null,
