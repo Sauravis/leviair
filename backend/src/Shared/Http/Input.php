@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Leviair\Shared\Http;
 
+use DateTimeImmutable;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
@@ -142,6 +143,60 @@ final class Input
         }
 
         return $this->data[$field];
+    }
+
+    /**
+     * Fecha de calendario en formato AAAA-MM-DD (sin hora), validada de verdad (no acepta 2026-02-30).
+     */
+    public function date(string $field, bool $required = true): ?string
+    {
+        $value = $this->string($field, 10, $required);
+        if ($value === null) {
+            return null;
+        }
+
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+        if ($date === false || $date->format('Y-m-d') !== $value) {
+            $this->addError($field, 'Introduce una fecha válida (AAAA-MM-DD).');
+
+            return null;
+        }
+
+        return $value;
+    }
+
+    /**
+     * Importe no negativo con dos decimales como máximo. Se devuelve como texto
+     * ('1234.50') para guardarlo en una columna DECIMAL sin errores de redondeo.
+     */
+    public function amount(string $field, float $max, bool $required = true): ?string
+    {
+        if (!$this->has($field) || $this->data[$field] === null) {
+            if ($required) {
+                $this->addError($field, 'Este campo es obligatorio.');
+            }
+
+            return null;
+        }
+
+        $value = $this->data[$field];
+        if (!is_int($value) && !is_float($value)) {
+            $this->addError($field, 'Debe ser un número.');
+
+            return null;
+        }
+        if ($value < 0 || $value > $max) {
+            $this->addError($field, sprintf('Debe estar entre 0 y %s.', number_format($max, 2, ',', '.')));
+
+            return null;
+        }
+        if (abs(round($value, 2) - $value) > 1e-9) {
+            $this->addError($field, 'Usa como máximo dos decimales.');
+
+            return null;
+        }
+
+        return sprintf('%.2f', $value);
     }
 
     /**

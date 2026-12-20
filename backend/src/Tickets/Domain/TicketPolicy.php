@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Leviair\Tickets\Domain;
 
 use DateTimeImmutable;
+use Leviair\Auth\Domain\Permission;
 
 /**
  * Reglas de autorización sobre un ticket concreto. Sin acceso a datos: recibe el
@@ -90,6 +91,20 @@ final class TicketPolicy
     public static function canParticipate(TicketActor $actor, Ticket $ticket): bool
     {
         return self::access($actor, $ticket) !== TicketAccess::None && $ticket->status !== TicketStatus::Closed;
+    }
+
+    /**
+     * Vincular y desvincular activos: soporte del ticket (abierto) que además puede consultar el inventario.
+     */
+    public static function canLinkAssets(TicketActor $actor, Ticket $ticket): bool
+    {
+        return self::canClassify($actor, $ticket) && $actor->user->can(Permission::ASSETS_VIEW);
+    }
+
+    /** Ve el estado y el responsable de los activos vinculados (no solo qué equipo es). */
+    public static function canSeeAssetDetails(TicketActor $actor, Ticket $ticket): bool
+    {
+        return self::access($actor, $ticket) === TicketAccess::Staff && $actor->user->can(Permission::ASSETS_VIEW);
     }
 
     public static function canWriteInternalNotes(TicketActor $actor, Ticket $ticket): bool

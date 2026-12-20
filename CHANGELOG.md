@@ -2,7 +2,25 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El proyecto sigue [SemVer](https://semver.org/lang/es/).
 
-## [0.4.0] - Sin publicar · Fase 3 (SLA y automatizaciones)
+## [0.5.0] - Sin publicar · Fase 4 (Inventario de activos)
+
+### Añadido
+- **Inventario de activos** (`/activos`): alta, edición y retirada de equipos con código de inventario y número de serie únicos (sin distinguir mayúsculas ni acentos), tipo, categoría, fabricante, modelo, ubicación, compra (fecha, proveedor, coste), fin de garantía y notas. Búsqueda, filtros por estado, tipo, categoría, ubicación y responsable, orden por código, actividad o garantía, y paginación.
+- **Ciclo de vida:** disponible, asignado, en reparación y retirado (definitivo). El estado y el responsable solo cambian con sus acciones; las transiciones no válidas responden `409`.
+- **Asignaciones:** entrega, cambio de responsable y devolución, con notas y cambio de ubicación opcional; historial completo de entregas por activo. Página **Mis equipos** (`/mis-equipos`) para cualquier usuario y tarjeta de equipos en la ficha de cada usuario.
+- **Reparaciones:** el soporte técnico envía equipos a reparación y los da por reparados (vuelven a su responsable, si lo tienen).
+- **Ubicaciones y categorías de activos** (`/ubicaciones`, `/categorias-activos`) para la administración. No se pueden borrar si tienen activos (`409 catalog_in_use`); se desactivan.
+- El coste y el proveedor solo los ve quien gestiona el inventario (`assets.manage`).
+- **Línea de tiempo** de cada activo, de solo lectura, con autor y fecha de cada cambio; también en la auditoría.
+- **Activos en los tickets:** el solicitante indica sus equipos al abrir un ticket y el soporte vincula o desvincula activos (hasta 10) desde la ficha. El activo muestra solo los tickets que el usuario puede ver, y el solicitante ve solo los datos básicos de sus equipos vinculados. Los vínculos quedan en el historial del ticket.
+- Permisos `assets.view` y `assets.repair` (técnico, supervisor y administrador), `assets.manage` (supervisor y administrador) y `asset_catalogs.manage` (administrador).
+- Datos de demostración: 8 activos en 4 ubicaciones, con entregas, una reparación, un retirado y vínculos con tickets.
+- [ADR 0008](docs/adr/0008-inventario-de-activos.md) y [documentación de la fase 4](docs/fases/fase-4.md).
+
+### Cambiado
+- OpenAPI 0.5.0: etiquetas Activos, Ubicaciones y Categorías de activos; los tickets incluyen `assets` y `allowed.linkAssets`, y el alta admite `assetIds`.
+
+## [0.4.0] - 2026-12-20 · Fase 3 (SLA y automatizaciones)
 
 ### Añadido
 - **Matriz de prioridad** (ITIL): la prioridad se calcula a partir del impacto y la urgencia (alto/medio/bajo). Los tickets guardan `impact` y `urgency`; el soporte los valora y el portal usa medio × medio (P3).

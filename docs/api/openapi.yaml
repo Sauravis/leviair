@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LEVIAIR API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     API REST de LEVIAIR (plataforma ITSM).
 
@@ -35,6 +35,10 @@ info:
       | `tickets.view_all` | | | ✓ | ✓ |
       | `categories.manage` | | | | ✓ |
       | `sla.manage` | | | | ✓ |
+      | `assets.view` | | ✓ | ✓ | ✓ |
+      | `assets.repair` | | ✓ | ✓ | ✓ |
+      | `assets.manage` | | | ✓ | ✓ |
+      | `asset_catalogs.manage` | | | | ✓ |
 
     ## Visibilidad de los tickets
 
@@ -50,6 +54,14 @@ info:
     La prioridad se calcula con la matriz impacto × urgencia y no se puede enviar (`422`).
     Los objetivos de respuesta y resolución de cada prioridad se consultan en `GET /sla/policies`.
     Los plazos se miden en tiempo natural (24×7); el estado pendiente pausa el de resolución.
+
+    ## Inventario de activos
+
+    - `GET /assets/mine` está abierto a cualquier sesión; el resto del inventario exige `assets.view`.
+    - Estados: `available`, `assigned`, `in_repair` y `retired` (definitivo). El estado y el responsable
+      solo cambian con sus acciones (`assign`, `return`, `status`), nunca con `PATCH`.
+    - Los tickets vinculados que se muestran en un activo respetan la visibilidad de los tickets; el
+      solicitante de un ticket solo ve código, tipo, fabricante y modelo de sus activos.
 servers:
   - url: http://localhost:8080/api/v1
     description: Desarrollo (Docker)
@@ -71,6 +83,12 @@ tags:
     description: Matriz de prioridad y objetivos de respuesta y resolución
   - name: Notificaciones
     description: Avisos internos del usuario conectado
+  - name: Activos
+    description: Inventario, asignaciones, estados y línea de tiempo
+  - name: Categorías de activos
+    description: Catálogo de categorías del inventario
+  - name: Ubicaciones
+    description: Catálogo de ubicaciones del inventario
 
 security:
   - session: []
@@ -999,6 +1017,66 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /tickets/{id}/assets:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/CsrfToken"
+    post:
+      tags: [Tickets]
+      summary: Vincula un activo al ticket
+      description: |
+        Requiere poder clasificar el ticket (`allowed.classify`) y `assets.view`; se refleja en `allowed.linkAssets`.
+        Ticket fuera de alcance: `404`. Cerrado: `409 ticket_closed`. Activo retirado: `409 asset_retired`;
+        ya vinculado: `409 already_linked`; más de 10: `409 too_many_assets`. Queda en el historial del ticket (campo `asset`).
+      operationId: linkTicketAsset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assetId]
+              properties:
+                assetId: { type: integer }
+      responses:
+        "201":
+          description: Vinculado. Devuelve el ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/TicketDetail" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /tickets/{id}/assets/{assetId}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - { name: assetId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      - $ref: "#/components/parameters/CsrfToken"
+    delete:
+      tags: [Tickets]
+      summary: Desvincula un activo del ticket
+      description: Mismos requisitos que vincular.
+      operationId: unlinkTicketAsset
+      responses:
+        "200":
+          description: Desvinculado. Devuelve el ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/TicketDetail" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /sla/policies:
     get:
       tags: [SLA]
@@ -1212,6 +1290,460 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+
+  /assets/mine:
+    get:
+      tags: [Activos]
+      summary: Equipos asignados al usuario conectado
+      description: 'Cualquier sesión. Sin coste, proveedor ni notas internas.'
+      operationId: listMyAssets
+      responses:
+        '200':
+          description: Equipos que tiene a su cargo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/MyAsset' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /assets:
+    get:
+      tags: [Activos]
+      summary: Inventario con búsqueda, filtros y paginación
+      description: 'Permiso: `assets.view`. `search` busca en código, número de serie, fabricante y modelo.'
+      operationId: listAssets
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - name: status
+          in: query
+          description: '`in_service` agrupa todos los estados salvo `retired`.'
+          schema: { type: string, enum: [available, assigned, in_repair, retired, in_service] }
+        - { name: type, in: query, schema: { $ref: '#/components/schemas/AssetType' } }
+        - { name: categoryId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: locationId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: assigneeId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: sort, in: query, schema: { type: string, enum: [code, updated, warranty], default: code } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200':
+          description: Página de activos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/AssetSummary' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Activos]
+      summary: Da de alta un activo
+      description: 'Permiso: `assets.manage`. Nace `available`. El código y el número de serie son únicos (sin distinguir mayúsculas ni acentos).'
+      operationId: createAsset
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssetCreateInput" }
+      responses:
+        '201':
+          description: Activo creado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AssetDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /assets/catalog:
+    get:
+      tags: [Activos]
+      summary: Tipos, estados, categorías y ubicaciones activas
+      description: 'Permiso: `assets.view`. Para formularios y filtros.'
+      operationId: getAssetCatalog
+      responses:
+        '200':
+          description: Catálogo del inventario.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      types: { type: array, items: { $ref: '#/components/schemas/AssetType' } }
+                      statuses: { type: array, items: { $ref: '#/components/schemas/AssetStatus' } }
+                      categories: { type: array, items: { $ref: '#/components/schemas/Reference' } }
+                      locations: { type: array, items: { $ref: '#/components/schemas/Reference' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /assets/assignable-users:
+    get:
+      tags: [Activos]
+      summary: Personas a las que se puede entregar un equipo
+      description: 'Permiso: `assets.manage`. Usuarios activos de cualquier rol.'
+      operationId: listAssignableUsers
+      parameters:
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+      responses:
+        '200':
+          description: Coincidencias por nombre o correo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        email: { type: string, format: email }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /assets/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Activos]
+      summary: Ficha del activo
+      description: 'Permiso: `assets.view`. Incluye asignaciones, línea de tiempo, los tickets vinculados **que el usuario puede ver** y las acciones permitidas.'
+      operationId: getAsset
+      responses:
+        '200':
+          description: Ficha completa.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AssetDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Activos]
+      summary: Edita los datos de un activo
+      description: 'Permiso: `assets.manage`. No admite `status` ni `assigneeId` (se cambian con sus acciones). Un activo retirado no se edita (`409 asset_retired`).'
+      operationId: updateAsset
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssetInput" }
+      responses:
+        '200':
+          description: Activo actualizado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AssetDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /assets/{id}/assign:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/CsrfToken'
+    post:
+      tags: [Activos]
+      summary: Entrega el activo a una persona o cambia de responsable
+      description: |
+        Permiso: `assets.manage`. Solo desde `available` o `assigned` (cambio de responsable: cierra la
+        asignación anterior y abre otra). En reparación: `409 asset_not_assignable`; retirado: `409 asset_retired`;
+        a la misma persona: `409 already_assigned`.
+      operationId: assignAsset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId: { type: integer, description: Usuario activo. }
+                notes: { type: [string, 'null'], maxLength: 500 }
+                locationId: { type: [integer, 'null'], description: 'Opcional: nueva ubicación (activa).' }
+      responses:
+        '200':
+          description: Entrega registrada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AssetDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /assets/{id}/return:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/CsrfToken'
+    post:
+      tags: [Activos]
+      summary: Registra la devolución del activo
+      description: 'Permiso: `assets.manage`. Queda `available` (o sigue `in_repair`). Sin responsable: `409 asset_not_assigned`.'
+      operationId: returnAsset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                notes: { type: [string, 'null'], maxLength: 500 }
+                locationId: { type: [integer, 'null'] }
+      responses:
+        '200':
+          description: Devolución registrada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AssetDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /assets/{id}/status:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/CsrfToken'
+    post:
+      tags: [Activos]
+      summary: Envía a reparación, da por reparado o retira
+      description: |
+        Permiso: `assets.repair` o `assets.manage`; retirar exige `assets.manage`.
+
+        | Petición | Desde | Resultado |
+        |---|---|---|
+        | `in_repair` | `available`, `assigned` | `in_repair` (conserva el responsable) |
+        | `available` | `in_repair` | `assigned` si tiene responsable; si no, `available` |
+        | `retired` | `available`, `in_repair` sin responsable | `retired` (definitivo) |
+
+        Otras combinaciones: `409 invalid_transition`; sobre un retirado: `409 asset_retired`.
+      operationId: changeAssetStatus
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [in_repair, available, retired] }
+      responses:
+        '200':
+          description: Estado cambiado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AssetDetail' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /asset-categories:
+    get:
+      tags: [Categorías de activos]
+      summary: Lista (administración)
+      description: "Permiso: `asset_catalogs.manage`. Incluye las inactivas y el número de activos de cada una."
+      operationId: listAssetCategories
+      responses:
+        "200":
+          description: Ordenadas por nombre.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AssetCatalogItem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Categorías de activos]
+      summary: Crea una categoría
+      description: "Permiso: `asset_catalogs.manage`. El nombre es único."
+      operationId: createAssetCategory
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssetCatalogInput" }
+      responses:
+        "201":
+          description: Creada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AssetCatalogItem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /asset-categories/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/CsrfToken"
+    patch:
+      tags: [Categorías de activos]
+      summary: Edita una categoría
+      description: "Permiso: `asset_catalogs.manage`. Desactivarla la oculta en altas y entregas, sin afectar a los activos existentes."
+      operationId: updateAssetCategory
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssetCatalogInput" }
+      responses:
+        "200":
+          description: Actualizada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AssetCatalogItem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Categorías de activos]
+      summary: Elimina una categoría sin activos
+      description: "Permiso: `asset_catalogs.manage`. Con activos (también retirados): `409 catalog_in_use` (desactívala en su lugar)."
+      operationId: deleteAssetCategory
+      responses:
+        "204": { description: Eliminada. }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /locations:
+    get:
+      tags: [Ubicaciones]
+      summary: Lista (administración)
+      description: "Permiso: `asset_catalogs.manage`. Incluye las inactivas y el número de activos de cada una."
+      operationId: listLocations
+      responses:
+        "200":
+          description: Ordenadas por nombre.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/AssetCatalogItem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [Ubicaciones]
+      summary: Crea una ubicación
+      description: "Permiso: `asset_catalogs.manage`. El nombre es único."
+      operationId: createLocation
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssetCatalogInput" }
+      responses:
+        "201":
+          description: Creada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AssetCatalogItem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+
+  /locations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+      - $ref: "#/components/parameters/CsrfToken"
+    patch:
+      tags: [Ubicaciones]
+      summary: Edita una ubicación
+      description: "Permiso: `asset_catalogs.manage`. Desactivarla la oculta en altas y entregas, sin afectar a los activos existentes."
+      operationId: updateLocation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssetCatalogInput" }
+      responses:
+        "200":
+          description: Actualizada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/AssetCatalogItem" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Ubicaciones]
+      summary: Elimina una ubicación sin activos
+      description: "Permiso: `asset_catalogs.manage`. Con activos (también retirados): `409 catalog_in_use` (desactívala en su lugar)."
+      operationId: deleteLocation
+      responses:
+        "204": { description: Eliminada. }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
 
 components:
   securitySchemes:
@@ -1523,7 +2055,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/TicketSummary'
         - type: object
-          required: [description, createdBy, attachments, activity, allowed]
+          required: [description, createdBy, attachments, assets, activity, allowed]
           properties:
             description: { type: string }
             createdBy: { $ref: '#/components/schemas/Reference' }
@@ -1538,6 +2070,9 @@ components:
                   size: { type: integer }
                   uploadedBy: { $ref: '#/components/schemas/Reference' }
                   createdAt: { type: string, format: date-time }
+            assets:
+              type: array
+              items: { $ref: "#/components/schemas/LinkedAsset" }
             activity:
               type: array
               description: Comentarios y cambios en orden cronológico.
@@ -1561,7 +2096,7 @@ components:
                         oneOf: [{ type: 'null' }, { $ref: '#/components/schemas/Reference' }]
                       field:
                         type: string
-                        enum: [created, title, description, type, category, impact, urgency, priority, group, assignee, status, attachment]
+                        enum: [created, title, description, type, category, impact, urgency, priority, group, assignee, status, attachment, asset]
                       oldValue: { type: [string, 'null'] }
                       newValue: { type: [string, 'null'] }
                       createdAt: { type: string, format: date-time }
@@ -1578,6 +2113,7 @@ components:
                 comment: { type: boolean }
                 internalNotes: { type: boolean }
                 upload: { type: boolean }
+                linkAssets: { type: boolean, description: Vincular y desvincular activos. }
 
     TicketCreateInput:
       type: object
@@ -1592,6 +2128,11 @@ components:
         urgency: { $ref: '#/components/schemas/Level', description: 'Solo personal de soporte. Por defecto, `medium`.' }
         groupId: { type: integer, description: 'Solo personal de soporte. Por defecto, el grupo de la categoría.' }
         assigneeId: { type: integer, description: 'Solo personal de soporte.' }
+        assetIds:
+          type: array
+          maxItems: 10
+          items: { type: integer }
+          description: 'Activos afectados (no retirados). Sin `assets.view`, solo los equipos asignados a quien abre el ticket.'
 
     TicketUpdateInput:
       type: object
@@ -1623,6 +2164,164 @@ components:
         name: { type: string, maxLength: 120 }
         description: { type: [string, 'null'], maxLength: 255 }
         defaultGroupId: { type: [integer, 'null'] }
+        isActive: { type: boolean }
+
+    AssetType:
+      type: string
+      enum: [laptop, desktop, monitor, printer, phone, server, peripheral, other]
+
+    AssetStatus:
+      type: string
+      enum: [available, assigned, in_repair, retired]
+
+    AssetSummary:
+      type: object
+      required: [id, code, serialNumber, type, category, manufacturer, model, status, location, assignee, warrantyEnd, updatedAt]
+      properties:
+        id: { type: integer }
+        code: { type: string, examples: [POR-0001] }
+        serialNumber: { type: [string, "null"] }
+        type: { $ref: "#/components/schemas/AssetType" }
+        category: { $ref: "#/components/schemas/Reference" }
+        manufacturer: { type: string }
+        model: { type: string }
+        status: { $ref: "#/components/schemas/AssetStatus" }
+        location:
+          oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Reference" }]
+        assignee:
+          oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Reference" }]
+        warrantyEnd: { type: [string, "null"], format: date }
+        updatedAt: { type: string, format: date-time }
+
+    AssetDetail:
+      allOf:
+        - $ref: "#/components/schemas/AssetSummary"
+        - type: object
+          description: "`supplier` y `cost` solo se entregan a quien tiene `assets.manage`; para el resto tampoco aparecen sus valores en `history`."
+          required: [description, purchaseDate, notes, assignedAt, createdBy, createdAt, retiredAt, assignments, history, tickets, allowed]
+          properties:
+            description: { type: [string, "null"] }
+            purchaseDate: { type: [string, "null"], format: date }
+            supplier: { type: [string, "null"], description: "Solo con `assets.manage`." }
+            cost: { type: [number, "null"], description: "Euros, dos decimales. Solo con `assets.manage`." }
+            notes: { type: [string, "null"] }
+            assignedAt: { type: [string, "null"], format: date-time }
+            createdBy: { $ref: "#/components/schemas/Reference" }
+            createdAt: { type: string, format: date-time }
+            retiredAt: { type: [string, "null"], format: date-time }
+            assignments:
+              type: array
+              description: Entregas y devoluciones, de la más reciente a la más antigua.
+              items:
+                type: object
+                properties:
+                  id: { type: integer }
+                  user: { $ref: "#/components/schemas/Reference" }
+                  assignedBy: { $ref: "#/components/schemas/Reference" }
+                  assignedAt: { type: string, format: date-time }
+                  assignNotes: { type: [string, "null"] }
+                  returnedBy:
+                    oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Reference" }]
+                  returnedAt: { type: [string, "null"], format: date-time }
+                  returnNotes: { type: [string, "null"] }
+            history:
+              type: array
+              description: "Línea de tiempo de solo lectura. La descripción y las notas se registran sin su contenido; el coste y el proveedor, sin valores para quien no tiene `assets.manage`."
+              items:
+                type: object
+                properties:
+                  id: { type: integer }
+                  author:
+                    oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Reference" }]
+                  field:
+                    type: string
+                    enum: [created, code, serialNumber, type, category, manufacturer, model, description, location, purchaseDate, supplier, cost, warrantyEnd, notes, status, assignee]
+                  oldValue: { type: [string, "null"] }
+                  newValue: { type: [string, "null"] }
+                  createdAt: { type: string, format: date-time }
+            tickets:
+              type: array
+              description: "Tickets vinculados **visibles para el usuario** (misma regla que el listado de tickets)."
+              items: { $ref: "#/components/schemas/TicketSummary" }
+            allowed:
+              type: object
+              properties:
+                edit: { type: boolean }
+                assign: { type: boolean }
+                return: { type: boolean }
+                statuses:
+                  type: array
+                  description: Estados que puede pedir con `POST /assets/{id}/status`.
+                  items: { type: string, enum: [in_repair, available, retired] }
+
+    MyAsset:
+      type: object
+      properties:
+        id: { type: integer }
+        code: { type: string }
+        serialNumber: { type: [string, "null"] }
+        type: { $ref: "#/components/schemas/AssetType" }
+        category: { type: string }
+        manufacturer: { type: string }
+        model: { type: string }
+        status: { $ref: "#/components/schemas/AssetStatus" }
+        location:
+          oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Reference" }]
+        warrantyEnd: { type: [string, "null"], format: date }
+        assignedAt: { type: [string, "null"], format: date-time }
+
+    LinkedAsset:
+      type: object
+      description: "Activo vinculado a un ticket. `status` y `assignee` solo para quien tiene `assets.view`."
+      required: [id, code, type, manufacturer, model]
+      properties:
+        id: { type: integer }
+        code: { type: string }
+        type: { $ref: "#/components/schemas/AssetType" }
+        manufacturer: { type: string }
+        model: { type: string }
+        status: { $ref: "#/components/schemas/AssetStatus" }
+        assignee:
+          oneOf: [{ type: "null" }, { $ref: "#/components/schemas/Reference" }]
+
+    AssetInput:
+      type: object
+      minProperties: 1
+      properties:
+        code: { type: string, maxLength: 40, pattern: "^[A-Z0-9][A-Z0-9._/-]*$", description: "Se guarda en mayúsculas." }
+        serialNumber: { type: [string, "null"], maxLength: 100 }
+        type: { $ref: "#/components/schemas/AssetType" }
+        categoryId: { type: integer, description: Categoría activa. }
+        manufacturer: { type: string, maxLength: 100 }
+        model: { type: string, maxLength: 120 }
+        description: { type: [string, "null"], maxLength: 2000 }
+        locationId: { type: [integer, "null"], description: Ubicación activa. }
+        purchaseDate: { type: [string, "null"], format: date, description: No puede ser futura. }
+        supplier: { type: [string, "null"], maxLength: 120 }
+        cost: { type: [number, "null"], minimum: 0, maximum: 99999999.99, description: Como máximo dos decimales. }
+        warrantyEnd: { type: [string, "null"], format: date, description: No anterior a la adquisición. }
+        notes: { type: [string, "null"], maxLength: 2000 }
+
+    AssetCreateInput:
+      allOf:
+        - $ref: "#/components/schemas/AssetInput"
+        - type: object
+          required: [code, type, categoryId, manufacturer, model]
+
+    AssetCatalogItem:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: [string, "null"] }
+        isActive: { type: boolean }
+        assetCount: { type: integer, description: 'Activos que la usan, retirados incluidos.' }
+
+    AssetCatalogInput:
+      type: object
+      properties:
+        name: { type: string, maxLength: 120 }
+        description: { type: [string, "null"], maxLength: 255 }
         isActive: { type: boolean }
 
     Error:
@@ -1676,7 +2375,7 @@ components:
               details:
                 fields: { email: Ya existe un usuario con este correo. }
     Conflict:
-      description: 'La operación no es posible en el estado actual (`last_admin`, `self_action_not_allowed`, `department_in_use`, `group_in_use`, `category_in_use`, `ticket_closed`, `invalid_transition`, `attachment_limit`).'
+      description: 'La operación no es posible en el estado actual (`last_admin`, `self_action_not_allowed`, `department_in_use`, `group_in_use`, `category_in_use`, `ticket_closed`, `invalid_transition`, `attachment_limit`, `catalog_in_use`, `asset_retired`, `asset_not_assignable`, `already_assigned`, `asset_not_assigned`, `already_linked`, `too_many_assets`).'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

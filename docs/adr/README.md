@@ -11,5 +11,6 @@ Cada decisión relevante se documenta en un archivo numerado con: contexto, deci
 | [0005](0005-seguridad-de-autenticacion-y-autorizacion.md) | Implementación de la autenticación y la autorización (sesiones, CSRF, límite de intentos, permisos) | Aceptada |
 | [0006](0006-modelo-y-autorizacion-de-tickets.md) | Modelo de tickets, visibilidad, estados y adjuntos | Aceptada |
 | [0007](0007-cola-worker-y-sla.md) | Cola de trabajos en MySQL, worker, prioridad derivada y modelo de SLA | Aceptada |
+| [0008](0008-inventario-de-activos.md) | Modelo del inventario, ciclo de vida, bloqueos y visibilidad cruzada con los tickets | Aceptada |
 
 Plantilla para nuevas decisiones: copia un ADR existente y conserva las secciones.

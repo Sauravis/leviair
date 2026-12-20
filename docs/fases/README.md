@@ -13,8 +13,8 @@ Una fase solo se cierra si cumple la **definición de terminado**:
 | [0 · Base](fase-0.md) | Docker, esqueletos, pruebas, CI y documentación | ✅ Completada (`v0.1.0`) |
 | [1 · Autenticación y usuarios](fase-1.md) | Sesiones, CSRF, roles y permisos, usuarios, departamentos, grupos y Playwright | ✅ Completada (`v0.2.0`) |
 | [2 · Tickets y portal](fase-2.md) | Portal de autoservicio, tickets, estados, comentarios, adjuntos e historial | ✅ Completada (`v0.3.0`) |
-| [3 · SLA y automatizaciones](fase-3.md) | Bandejas, asignación automática, matriz de prioridad, SLA, worker, notificaciones y automatizaciones | 🔍 En revisión (`0.4.0`) |
-| 4 · Activos | Inventario, asignaciones y vínculo con tickets | Pendiente |
+| [3 · SLA y automatizaciones](fase-3.md) | Bandejas, asignación automática, matriz de prioridad, SLA, worker, notificaciones y automatizaciones | ✅ Completada (`v0.4.0`) |
+| [4 · Inventario de activos](fase-4.md) | Inventario, estados, asignaciones, ubicaciones, historial y vínculo con tickets | 🔍 En revisión (`0.5.0`) |
 | 5 · Auditoría | Registro global y visor | Pendiente |
 | 6 · Dashboard, informes y búsqueda | KPIs, gráficas, búsqueda y exportación | Pendiente |
 | 7 · Producción | Compose de producción, HTTPS, CSP estricta, copias de seguridad y endurecimiento | Pendiente |

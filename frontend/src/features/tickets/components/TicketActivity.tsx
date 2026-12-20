@@ -33,6 +33,13 @@ function ChangeText({ entry }: { entry: Extract<ActivityEntry, { kind: 'change' 
       </>
     );
   }
+  if (entry.field === 'asset') {
+    return (
+      <>
+        <strong className="font-medium text-slate-900">{author}</strong> {es.tickets.assets.linkedValue(entry.oldValue, entry.newValue)}
+      </>
+    );
+  }
   if (entry.field === 'attachment') {
     return (
       <>

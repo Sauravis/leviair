@@ -29,7 +29,7 @@ final class TicketLifecycleTest extends TicketApiTestCase
         self::assertSame($this->user, $ticket['requester']['id']);
         self::assertSame(['change:created'], self::activityKinds($ticket));
         self::assertSame(
-            ['edit' => true, 'classify' => false, 'changeGroup' => false, 'statuses' => [], 'comment' => true, 'internalNotes' => false, 'upload' => true],
+            ['edit' => true, 'classify' => false, 'changeGroup' => false, 'statuses' => [], 'comment' => true, 'internalNotes' => false, 'upload' => true, 'linkAssets' => false],
             $ticket['allowed'],
         );
         self::assertCount(1, $this->auditEntries('ticket.created'));
@@ -77,7 +77,7 @@ final class TicketLifecycleTest extends TicketApiTestCase
         $closed = $this->data($this->changeStatus($id, 'closed'));
         self::assertSame('closed', $closed['status']);
         self::assertNotNull($closed['closedAt']);
-        self::assertSame(['edit' => false, 'classify' => false, 'changeGroup' => false, 'statuses' => [], 'comment' => false, 'internalNotes' => false, 'upload' => false], $closed['allowed']);
+        self::assertSame(['edit' => false, 'classify' => false, 'changeGroup' => false, 'statuses' => [], 'comment' => false, 'internalNotes' => false, 'upload' => false, 'linkAssets' => false], $closed['allowed']);
 
         // Historial completo, en orden.
         self::assertSame(

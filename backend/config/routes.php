@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use Leviair\Assets\Controller\AssetController;
+use Leviair\Assets\Controller\CatalogController;
 use Leviair\Auth\Controller\AuthController;
 use Leviair\Auth\Domain\Permission;
 use Leviair\Auth\Middleware\AuthenticateMiddleware;
@@ -89,6 +91,8 @@ return static function (App $app): void {
             $auth->post('/tickets/{id:[0-9]+}/comments', [TicketController::class, 'comment'])->add($tickets);
             $auth->post('/tickets/{id:[0-9]+}/attachments', [TicketController::class, 'upload'])->add($tickets);
             $auth->get('/tickets/{id:[0-9]+}/attachments/{attachmentId:[0-9]+}', [TicketController::class, 'download'])->add($tickets);
+            $auth->post('/tickets/{id:[0-9]+}/assets', [TicketController::class, 'linkAsset'])->add($tickets);
+            $auth->delete('/tickets/{id:[0-9]+}/assets/{assetId:[0-9]+}', [TicketController::class, 'unlinkAsset'])->add($tickets);
 
             // Categorías de tickets (administración)
             $categories = new RequirePermission(Permission::CATEGORIES_MANAGE);
@@ -102,6 +106,31 @@ return static function (App $app): void {
                 ->add(new RequirePermission(Permission::TICKETS_HANDLE, Permission::TICKETS_VIEW_ALL, Permission::SLA_MANAGE));
             $auth->patch('/sla/policies/{code:P[1-9]}', [SlaController::class, 'update'])
                 ->add(new RequirePermission(Permission::SLA_MANAGE));
+
+            // Inventario. Los equipos propios los consulta cualquier sesión; el resto exige
+            // permisos del inventario (reparar y retirar se distinguen además en el servicio).
+            $assetsView = new RequirePermission(Permission::ASSETS_VIEW);
+            $assetsManage = new RequirePermission(Permission::ASSETS_MANAGE);
+            $auth->get('/assets/mine', [AssetController::class, 'mine']);
+            $auth->get('/assets', [AssetController::class, 'index'])->add($assetsView);
+            $auth->get('/assets/catalog', [AssetController::class, 'catalog'])->add($assetsView);
+            $auth->get('/assets/assignable-users', [AssetController::class, 'assignableUsers'])->add($assetsManage);
+            $auth->get('/assets/{id:[0-9]+}', [AssetController::class, 'show'])->add($assetsView);
+            $auth->post('/assets', [AssetController::class, 'store'])->add($assetsManage);
+            $auth->patch('/assets/{id:[0-9]+}', [AssetController::class, 'update'])->add($assetsManage);
+            $auth->post('/assets/{id:[0-9]+}/assign', [AssetController::class, 'assign'])->add($assetsManage);
+            $auth->post('/assets/{id:[0-9]+}/return', [AssetController::class, 'return'])->add($assetsManage);
+            $auth->post('/assets/{id:[0-9]+}/status', [AssetController::class, 'changeStatus'])
+                ->add(new RequirePermission(Permission::ASSETS_REPAIR, Permission::ASSETS_MANAGE));
+
+            // Categorías de activos y ubicaciones (administración)
+            $assetCatalogs = new RequirePermission(Permission::ASSET_CATALOGS_MANAGE);
+            foreach (['/asset-categories' => 'categories', '/locations' => 'locations'] as $path => $catalog) {
+                $auth->get($path, [CatalogController::class, 'index'])->add($assetCatalogs)->setArgument('catalog', $catalog);
+                $auth->post($path, [CatalogController::class, 'store'])->add($assetCatalogs)->setArgument('catalog', $catalog);
+                $auth->patch($path . '/{id:[0-9]+}', [CatalogController::class, 'update'])->add($assetCatalogs)->setArgument('catalog', $catalog);
+                $auth->delete($path . '/{id:[0-9]+}', [CatalogController::class, 'delete'])->add($assetCatalogs)->setArgument('catalog', $catalog);
+            }
 
             // Notificaciones propias (cualquier sesión)
             $auth->get('/notifications', [NotificationController::class, 'index']);

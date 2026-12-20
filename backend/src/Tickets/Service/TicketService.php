@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Leviair\Tickets\Service;
 
+use Leviair\Assets\Repository\AssetRepository;
 use Leviair\Audit\AuditLogger;
 use Leviair\Auth\Domain\AuthenticatedUser;
+use Leviair\Auth\Domain\Permission;
 use Leviair\Shared\Clock\Clock;
 use Leviair\Shared\Database\TransactionRunner;
 use Leviair\Shared\Http\ApiException;
@@ -44,6 +46,8 @@ final readonly class TicketService
     public const int TITLE_MAX = 200;
     public const int DESCRIPTION_MAX = 10000;
     public const int COMMENT_MAX = 5000;
+    /** Activos que se pueden vincular a un ticket. */
+    public const int ASSETS_MAX = 10;
 
     private const string PRIORITY_IS_DERIVED = 'La prioridad se calcula a partir del impacto y la urgencia.';
 
@@ -52,6 +56,7 @@ final readonly class TicketService
         private CategoryRepository $categories,
         private PriorityRepository $priorities,
         private TicketPeopleRepository $people,
+        private AssetRepository $assets,
         private TicketNotifier $notifier,
         private AuditLogger $audit,
         private TransactionRunner $transactions,
@@ -112,6 +117,7 @@ final readonly class TicketService
 
         return $detail + [
             'attachments' => $this->tickets->attachments($id),
+            'assets' => $this->assets->forTicket($id, TicketPolicy::canSeeAssetDetails($actor, $ticket)),
             'activity' => $this->tickets->activity($id, TicketPolicy::canSeeInternalNotes($actor, $ticket)),
             'allowed' => [
                 'edit' => TicketPolicy::canEditContent($actor, $ticket),
@@ -124,6 +130,7 @@ final readonly class TicketService
                 'comment' => TicketPolicy::canParticipate($actor, $ticket),
                 'internalNotes' => TicketPolicy::canWriteInternalNotes($actor, $ticket),
                 'upload' => TicketPolicy::canParticipate($actor, $ticket),
+                'linkAssets' => TicketPolicy::canLinkAssets($actor, $ticket),
             ],
         ];
     }
@@ -163,6 +170,7 @@ final readonly class TicketService
         $urgency = Level::from($input->oneOf('urgency', Level::codes(), required: false) ?? Level::Medium->value);
         $groupId = $input->int('groupId', required: false);
         $assigneeId = $input->int('assigneeId', required: false);
+        $assetIds = $this->validateAssetIds($actor, $input);
 
         $category = $categoryId !== null ? $this->categories->find($categoryId) : null;
         if ($categoryId !== null && ($category === null || !$category['isActive'])) {
@@ -185,7 +193,7 @@ final readonly class TicketService
 
         $priority = PriorityMatrix::priorityFor($impact, $urgency);
 
-        $id = $this->transactions->run(function () use ($actor, $client, $type, $title, $description, $categoryId, $requesterId, $impact, $urgency, $priority, $groupId, $assigneeId): int {
+        $id = $this->transactions->run(function () use ($actor, $client, $type, $title, $description, $categoryId, $requesterId, $impact, $urgency, $priority, $groupId, $assigneeId, $assetIds): int {
             $now = $this->clock->now();
             $at = $now->format('Y-m-d H:i:s');
 
@@ -216,6 +224,16 @@ final readonly class TicketService
             if ($autoAssigned) {
                 $this->tickets->addHistory($id, null, 'assignee', null, $this->people->userName($assigneeId), $at);
             }
+            foreach ($assetIds as $assetId) {
+                // Bloqueado: no se puede retirar ni cambiar de manos mientras se vincula.
+                // Sin inventario, se repite la comprobación de que el equipo sigue siendo suyo.
+                $asset = $this->assets->lock($assetId);
+                if ($asset === null || $asset->isRetired() || (!$actor->user->can(Permission::ASSETS_VIEW) && $asset->assigneeId !== $actor->id())) {
+                    throw ApiException::validation(['assetIds' => 'Alguno de los equipos ya no está disponible.']);
+                }
+                $this->assets->link($id, $assetId, $actor->id(), $at);
+                $this->tickets->addHistory($id, $actor->id(), 'asset', null, $asset->code, $at);
+            }
             $this->audit->record($actor->id(), 'ticket.created', 'ticket', $id, $client, null, [
                 'type' => $type,
                 'title' => $title,
@@ -228,6 +246,7 @@ final readonly class TicketService
                 'assigneeId' => $assigneeId,
                 'autoAssigned' => $autoAssigned,
                 'status' => $status->value,
+                'assetIds' => $assetIds,
             ]);
 
             $ticket = $this->tickets->find($id) ?? throw self::notFound();
@@ -546,6 +565,37 @@ final readonly class TicketService
     public static function unassignedQueue(TicketActor $actor): array
     {
         return ['assignee' => 'none', 'status' => 'open'] + ($actor->seesAll() ? [] : ['groups' => 'mine']);
+    }
+
+    /**
+     * Activos que se vinculan al abrir el ticket. Quien consulta el inventario puede
+     * vincular cualquiera que no esté retirado; los demás, solo los equipos que tienen
+     * asignados (el solicitante es siempre él mismo).
+     *
+     * @return list<int>
+     */
+    private function validateAssetIds(TicketActor $actor, Input $input): array
+    {
+        $assetIds = $input->intList('assetIds', required: false) ?? [];
+        if (count($assetIds) > self::ASSETS_MAX) {
+            $input->addError('assetIds', sprintf('Puedes vincular como máximo %d equipos.', self::ASSETS_MAX));
+
+            return [];
+        }
+
+        $inventory = $actor->user->can(Permission::ASSETS_VIEW);
+        foreach ($assetIds as $assetId) {
+            $asset = $this->assets->find($assetId);
+            $allowed = $asset !== null && !$asset->isRetired() && ($inventory || $asset->assigneeId === $actor->id());
+            if (!$allowed) {
+                // Mismo mensaje exista o no: no se revela qué activos hay.
+                $input->addError('assetIds', $inventory ? 'Alguno de los activos no existe o está retirado.' : 'Solo puedes indicar equipos que tengas asignados.');
+
+                return [];
+            }
+        }
+
+        return $assetIds;
     }
 
     /** El soporte responde (no el propio solicitante): cuenta para el SLA de respuesta. */

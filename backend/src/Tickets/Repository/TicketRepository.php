@@ -199,6 +199,24 @@ final readonly class TicketRepository
     }
 
     /**
+     * Tickets vinculados a un activo que el actor puede ver (misma visibilidad que el
+     * listado): los demás no aparecen ni cuentan, para no revelar que existen.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function forAsset(TicketActor $actor, int $assetId): array
+    {
+        [$where, $params] = $this->visibility($actor);
+        $where[] = 't.id IN (SELECT ta.ticket_id FROM ticket_assets ta WHERE ta.asset_id = ?)';
+        $params[] = $assetId;
+
+        $statement = $this->pdo->prepare(self::VIEW_SELECT . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY t.created_at DESC, t.id DESC');
+        $statement->execute($params);
+
+        return array_values(array_map(static fn(array $row): array => self::view($row), $statement->fetchAll()));
+    }
+
+    /**
      * Abiertos con algún plazo de SLA superado que aún no se ha avisado, o en riesgo sin avisar.
      *
      * @return list<array{id: int, alert: 'response_breached_at'|'resolution_warned_at'|'resolution_breached_at'}>

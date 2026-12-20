@@ -19,7 +19,7 @@ final class LoginTest extends ApiTestCase
 
         self::assertSame(200, $response->getStatusCode());
         $data = $this->data($response);
-        self::assertSame(['id' => $id, 'name' => 'Teresa', 'email' => 'teresa@leviair.test', 'role' => ['code' => 'technician', 'name' => 'Técnico'], 'permissions' => ['tickets.create', 'tickets.handle']], $data['user']);
+        self::assertSame(['id' => $id, 'name' => 'Teresa', 'email' => 'teresa@leviair.test', 'role' => ['code' => 'technician', 'name' => 'Técnico'], 'permissions' => ['assets.repair', 'assets.view', 'tickets.create', 'tickets.handle']], $data['user']);
         self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/', (string) $data['csrfToken']);
         self::assertNotNull($this->userRow($id)['last_login_at']);
         self::assertCount(1, $this->auditEntries('auth.login'));

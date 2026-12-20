@@ -3,9 +3,9 @@
 Plataforma ITSM (IT Service Management) para la gestión de incidencias, activos informáticos y soporte técnico: portal de autoservicio para los empleados, bandejas de trabajo con SLA para el equipo de soporte y automatizaciones que se ejecutan en segundo plano.
 
 > **Estado del proyecto:**
-> - Fases 0 a 2 publicadas (`v0.3.0`).
-> - **Fase 3 (SLA y automatizaciones) en revisión.**
-> - El inventario de activos, el visor de auditoría, los informes y el despliegue de producción llegarán en las fases siguientes.
+> - Fases 0 a 3 publicadas (`v0.4.0`).
+> - **Fase 4 (inventario de activos) en revisión.**
+> - El visor de auditoría, los informes y el despliegue de producción llegarán en las fases siguientes.
 >
 > Consulta el [plan por fases](docs/fases/README.md).
 
@@ -25,6 +25,8 @@ Lo que ya funciona de principio a fin con Docker y datos de demostración:
 | **Bandejas de trabajo** | «Asignados a mí», «Sin asignar», «SLA en riesgo» y «SLA incumplido», con contadores y orden por vencimiento |
 | **Automatizaciones** | Asignación automática al miembro con menos carga, reactivación del ticket cuando responde el solicitante, avisos de SLA con escalado a la supervisión, cierre automático de resueltos a los 7 días y limpieza de datos caducados |
 | **Notificaciones** | Campana con avisos sin leer y página de notificaciones, más un correo por cada aviso enviado por el worker |
+| **Inventario de activos** | Alta, edición y retirada de equipos con código y número de serie únicos, búsqueda y filtros, entregas, devoluciones y cambios de responsable, reparaciones, ubicaciones y categorías, y una línea de tiempo de solo lectura |
+| **Activos y tickets** | El empleado indica su equipo al abrir un ticket, el soporte vincula activos desde la ficha y cada activo muestra sus tickets, siempre dentro de lo que cada usuario puede ver. Cada persona consulta sus equipos en «Mis equipos» |
 
 <table>
   <tr>
@@ -74,7 +76,7 @@ flowchart LR
   - encolado en la misma transacción que el cambio de negocio.
 
   Un único **worker** procesa los correos y ejecuta las tareas periódicas.
-- **Decisiones documentadas** en [ADR](docs/adr/README.md): capas, sesiones frente a JWT, pruebas y CI, Docker, seguridad, modelo de tickets, y cola y SLA.
+- **Decisiones documentadas** en [ADR](docs/adr/README.md): capas, sesiones frente a JWT, pruebas y CI, Docker, seguridad, modelo de tickets, cola y SLA, e inventario de activos.
 
 ## Tecnologías
 
@@ -113,12 +115,12 @@ La primera vez tarda unos minutos, porque se instalan las dependencias de Compos
 
 | Cuenta | Qué permite ver |
 |---|---|
-| `usuario@leviair.local` | El portal de autoservicio |
-| `tecnico@leviair.local` | Las bandejas de Soporte N1 y Redes |
-| `supervisor@leviair.local` | Todos los tickets y los avisos de SLA incumplido |
-| `admin@leviair.local` | Usuarios, grupos, categorías y políticas SLA |
+| `usuario@leviair.local` | El portal de autoservicio y sus equipos asignados |
+| `tecnico@leviair.local` | Las bandejas de Soporte N1 y Redes, y el inventario (consulta y reparaciones) |
+| `supervisor@leviair.local` | Todos los tickets, los avisos de SLA incumplido y la gestión del inventario |
+| `admin@leviair.local` | Usuarios, grupos, categorías, políticas SLA, ubicaciones y categorías de activos |
 
-Los datos incluyen tickets con el SLA en riesgo e incumplido y un grupo con reparto automático. Más detalles en la [guía de desarrollo](docs/desarrollo.md#usuarios-y-datos-de-demostración).
+Los datos incluyen tickets con el SLA en riesgo e incumplido, un grupo con reparto automático y un inventario de ocho equipos (asignados, en reparación y retirado). Más detalles en la [guía de desarrollo](docs/desarrollo.md#usuarios-y-datos-de-demostración).
 
 ## Calidad y pruebas
 
@@ -126,11 +128,11 @@ La CI de GitHub Actions ejecuta en cada PR los controles de backend y frontend y
 
 | Comprobación | Cobertura |
 |---|---|
-| PHPUnit | 236 pruebas: unitarias, de integración (incluida la concurrencia de la cola con dos conexiones MySQL) y de API contra MySQL real. 90 % de líneas del backend |
+| PHPUnit | 297 pruebas: unitarias, de integración (incluida la concurrencia de la cola y del inventario con dos conexiones MySQL) y de API contra MySQL real. 90 % de líneas del backend |
 | Análisis estático y estilo | PHPStan nivel 8 y PHP-CS-Fixer |
-| Vitest + MSW | 74 pruebas de componentes y flujos |
+| Vitest + MSW | 86 pruebas de componentes y flujos |
 | Frontend | TypeScript estricto, ESLint y build de producción |
-| Playwright | 11 escenarios extremo a extremo contra Docker, entre ellos el ciclo completo de un ticket, la reactivación, el reparto automático y el correo entregado por el worker |
+| Playwright | 14 escenarios extremo a extremo contra Docker, entre ellos el ciclo completo de un ticket, la reactivación, el reparto automático, el correo entregado por el worker y la entrega de un equipo con su vínculo a un ticket |
 | Dependencias | `composer audit` y `npm audit` |
 
 ```bash
@@ -155,7 +157,7 @@ Sin `make` (por ejemplo, en Windows), consulta los equivalentes en [docs/desarro
 
 ```
 leviair/
-├── backend/     API REST (Slim 4): config/, src/ (Auth, Users, Tickets, Sla, Queue, Worker, Notifications), tests/, database/
+├── backend/     API REST (Slim 4): config/, src/ (Auth, Users, Tickets, Sla, Queue, Worker, Notifications, Assets), tests/, database/
 ├── frontend/    SPA (React): src/app, src/features, src/components, src/api y e2e/ (Playwright)
 ├── docker/      Configuración de Nginx, PHP, MySQL y Node
 ├── docs/        ADR, OpenAPI, fases, guía de desarrollo y capturas
