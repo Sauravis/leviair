@@ -18,9 +18,21 @@ export const CSRF_TOKEN = 'a'.repeat(64);
 /** Permisos de cada rol, como los define la migración de control de acceso. */
 const ROLE_PERMISSIONS: Record<RoleCode, string[]> = {
   user: [Permission.TicketsCreate],
-  technician: [Permission.TicketsCreate, Permission.TicketsHandle],
-  supervisor: [Permission.TicketsCreate, Permission.TicketsHandle, Permission.TicketsViewAll, Permission.UsersView],
+  technician: [Permission.AssetsRepair, Permission.AssetsView, Permission.TicketsCreate, Permission.TicketsHandle],
+  supervisor: [
+    Permission.AssetsManage,
+    Permission.AssetsRepair,
+    Permission.AssetsView,
+    Permission.TicketsCreate,
+    Permission.TicketsHandle,
+    Permission.TicketsViewAll,
+    Permission.UsersView,
+  ],
   admin: [
+    Permission.AssetCatalogsManage,
+    Permission.AssetsManage,
+    Permission.AssetsRepair,
+    Permission.AssetsView,
     Permission.CategoriesManage,
     Permission.DepartmentsManage,
     Permission.GroupsManage,
@@ -67,6 +79,7 @@ export const handlers = [
   http.get('/api/v1/health', () => HttpResponse.json({ data: healthyResponse })),
   http.get('/api/v1/auth/me', () => unauthenticated()),
   http.get('/api/v1/notifications/unread-count', () => HttpResponse.json({ data: { unread: 0 } })),
+  http.get('/api/v1/assets/mine', () => HttpResponse.json({ data: [] })),
   http.get('/api/v1/tickets/queues', () => HttpResponse.json({ data: { mine: 0, unassigned: 0, atRisk: 0, breached: 0 } })),
 ];
 

@@ -7,8 +7,9 @@ import { z } from 'zod';
 
 import { ApiError } from '@/api/client';
 import { Button } from '@/components/ui/Button';
-import { SelectField, TextareaField, TextField } from '@/components/ui/fields';
+import { Checkbox, SelectField, TextareaField, TextField } from '@/components/ui/fields';
 import { Alert, Card, PageHeader, Spinner } from '@/components/ui/layout';
+import { useMyAssets } from '@/features/assets/api';
 import { useAuth } from '@/features/auth/api';
 import { es } from '@/i18n/es';
 import { applyServerErrors } from '@/lib/forms';
@@ -65,6 +66,8 @@ function TicketForm({ catalog }: { catalog: TicketCatalog }) {
   const [error, setError] = useState<string | null>(null);
   const [requester, setRequester] = useState<Reference | null>(null);
   const [requesterError, setRequesterError] = useState<string | undefined>();
+  const [assetIds, setAssetIds] = useState<number[]>([]);
+  const [assetsError, setAssetsError] = useState<string | undefined>();
 
   const {
     register,
@@ -88,6 +91,7 @@ function TicketForm({ catalog }: { catalog: TicketCatalog }) {
   const submit = handleSubmit(async (values) => {
     setError(null);
     setRequesterError(undefined);
+    setAssetsError(undefined);
     const input: TicketInput = {
       type: values.type,
       title: values.title,
@@ -97,6 +101,7 @@ function TicketForm({ catalog }: { catalog: TicketCatalog }) {
       ...(isStaff && { impact: values.impact, urgency: values.urgency }),
       ...(values.groupId && { groupId: Number(values.groupId) }),
       ...(values.assigneeId && { assigneeId: Number(values.assigneeId) }),
+      ...(assetIds.length > 0 && { assetIds }),
     };
 
     try {
@@ -108,6 +113,8 @@ function TicketForm({ catalog }: { catalog: TicketCatalog }) {
       const fieldErrors = e instanceof ApiError ? e.fieldErrors : {};
       if (fieldErrors.requesterId) {
         setRequesterError(fieldErrors.requesterId);
+      } else if (fieldErrors.assetIds) {
+        setAssetsError(fieldErrors.assetIds);
       } else if (general) {
         setError(general);
       }
@@ -159,6 +166,8 @@ function TicketForm({ catalog }: { catalog: TicketCatalog }) {
             error={errors.description?.message}
             {...register('description')}
           />
+
+          <MyAssetsPicker selected={assetIds} onChange={setAssetIds} error={assetsError} />
         </div>
       </Card>
 
@@ -226,6 +235,36 @@ function TicketForm({ catalog }: { catalog: TicketCatalog }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Equipos asignados al usuario que puede marcar como afectados (si tiene alguno). */
+function MyAssetsPicker({ selected, onChange, error }: { selected: number[]; onChange: (ids: number[]) => void; error: string | undefined }) {
+  const mine = useMyAssets();
+  const usable = mine.data?.filter((asset) => asset.status !== 'retired') ?? [];
+
+  if (usable.length === 0) return null;
+
+  return (
+    <fieldset>
+      <legend className="text-sm font-medium text-slate-800">
+        {es.tickets.assets.mineTitle} <span className="font-normal text-slate-500">{es.common.optional}</span>
+      </legend>
+      <p className="mt-1 text-sm text-slate-500">{es.tickets.assets.mineHelp}</p>
+      <div className="mt-2 space-y-2">
+        {usable.map((asset) => (
+          <Checkbox
+            key={asset.id}
+            label={`${asset.manufacturer} ${asset.model} (${asset.code})`}
+            checked={selected.includes(asset.id)}
+            onChange={(event) => {
+              onChange(event.target.checked ? [...selected, asset.id] : selected.filter((id) => id !== asset.id));
+            }}
+          />
+        ))}
+      </div>
+      {error && <p className="mt-1.5 text-sm text-red-700">{error}</p>}
+    </fieldset>
   );
 }
 

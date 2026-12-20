@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
-import { apiDelete, apiGet, apiPatch, apiPost, apiUpload, queryString } from '@/api/client';
+import { apiDelete, apiGet, apiPatch, apiPost, apiRequest, apiUpload, queryString } from '@/api/client';
+import type { LinkedAsset } from '@/features/assets/api';
 import type { PageMeta } from '@/features/users/api';
 
 export type TicketStatus = 'new' | 'assigned' | 'in_progress' | 'pending' | 'resolved' | 'closed' | 'reopened';
@@ -85,6 +86,8 @@ export interface TicketAllowed {
   comment: boolean;
   internalNotes: boolean;
   upload: boolean;
+  /** Vincular y desvincular activos (soporte con acceso al inventario). */
+  linkAssets: boolean;
 }
 
 export interface Ticket extends TicketSummary {
@@ -92,6 +95,7 @@ export interface Ticket extends TicketSummary {
   requester: Reference & { email: string };
   createdBy: Reference;
   attachments: Attachment[];
+  assets: LinkedAsset[];
   activity: ActivityEntry[];
   allowed: TicketAllowed;
 }
@@ -144,6 +148,7 @@ export interface TicketInput {
   urgency?: Level;
   groupId?: number;
   assigneeId?: number;
+  assetIds?: number[];
 }
 
 export type TicketChanges = Partial<{
@@ -287,6 +292,9 @@ export const ticketsApi = {
     return apiUpload<{ data: Ticket }>(`/tickets/${id}/attachments`, form).then((response) => response.data);
   },
   attachmentUrl: (ticketId: number, attachmentId: number) => `/api/v1/tickets/${ticketId}/attachments/${attachmentId}`,
+  linkAsset: (id: number, assetId: number) => apiPost<{ data: Ticket }>(`/tickets/${id}/assets`, { assetId }).then((response) => response.data),
+  unlinkAsset: (id: number, assetId: number) =>
+    apiRequest<{ data: Ticket }>('DELETE', `/tickets/${id}/assets/${assetId}`).then((response) => response.data),
 };
 
 export const categoriesApi = {

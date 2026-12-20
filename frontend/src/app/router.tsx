@@ -1,5 +1,10 @@
 import { createBrowserRouter, type RouteObject } from 'react-router';
 
+import { AssetCatalogPage } from '@/features/assets/pages/AssetCatalogPage';
+import { AssetCreatePage } from '@/features/assets/pages/AssetCreatePage';
+import { AssetDetailPage } from '@/features/assets/pages/AssetDetailPage';
+import { AssetsListPage } from '@/features/assets/pages/AssetsListPage';
+import { MyAssetsPage } from '@/features/assets/pages/MyAssetsPage';
 import { GuestOnly, RequireAuth, RequirePermission } from '@/features/auth/components/guards';
 import { SessionWatcher } from '@/features/auth/components/SessionWatcher';
 import { AccountPage } from '@/features/auth/pages/AccountPage';
@@ -44,6 +49,26 @@ export const routes: RouteObject[] = [
               { index: true, element: <HomePage /> },
               { path: 'cuenta', element: <AccountPage /> },
               { path: 'notificaciones', element: <NotificationsPage /> },
+              { path: 'mis-equipos', element: <MyAssetsPage /> },
+              {
+                path: 'activos',
+                element: <RequirePermission anyOf={[Permission.AssetsView]} />,
+                children: [
+                  { index: true, element: <AssetsListPage /> },
+                  { path: ':id', element: <AssetDetailPage /> },
+                  {
+                    element: <RequirePermission anyOf={[Permission.AssetsManage]} />,
+                    children: [{ path: 'nuevo', element: <AssetCreatePage /> }],
+                  },
+                ],
+              },
+              {
+                element: <RequirePermission anyOf={[Permission.AssetCatalogsManage]} />,
+                children: [
+                  { path: 'categorias-activos', element: <AssetCatalogPage key="categories" kind="categories" /> },
+                  { path: 'ubicaciones', element: <AssetCatalogPage key="locations" kind="locations" /> },
+                ],
+              },
               {
                 path: 'tickets',
                 element: <RequirePermission anyOf={[Permission.TicketsCreate]} />,

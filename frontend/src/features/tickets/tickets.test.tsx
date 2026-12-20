@@ -56,10 +56,11 @@ function makeTicket(overrides: Partial<Ticket> = {}): Ticket {
     requester: { id: 1, name: 'Persona Usuario', email: 'user@leviair.local' },
     createdBy: { id: 1, name: 'Persona Usuario' },
     attachments: [],
+    assets: [],
     activity: [
       { kind: 'change', id: 1, author: { id: 1, name: 'Persona Usuario' }, field: 'created', oldValue: null, newValue: 'new', createdAt: '2026-12-21T09:00:00Z' },
     ],
-    allowed: { edit: true, classify: false, changeGroup: false, statuses: [], comment: true, internalNotes: false, upload: true },
+    allowed: { edit: true, classify: false, changeGroup: false, statuses: [], comment: true, internalNotes: false, upload: true, linkAssets: false },
     ...overrides,
   };
 }
@@ -210,7 +211,7 @@ describe('Ficha del ticket', () => {
         status: 'resolved',
         assignee: { id: 5, name: 'Teresa' },
         resolvedAt: '2026-12-21T10:00:00Z',
-        allowed: { edit: false, classify: false, changeGroup: false, statuses: ['closed', 'reopened'], comment: true, internalNotes: false, upload: true },
+        allowed: { edit: false, classify: false, changeGroup: false, statuses: ['closed', 'reopened'], comment: true, internalNotes: false, upload: true, linkAssets: false },
       }),
     );
     let sent: unknown = null;
@@ -243,7 +244,7 @@ describe('Ficha del ticket', () => {
 
   it('el técnico se lo asigna y escribe una nota interna', async () => {
     mockSession('technician');
-    const staffAllowed = { edit: true, classify: true, changeGroup: false, statuses: [], comment: true, internalNotes: true, upload: true };
+    const staffAllowed = { edit: true, classify: true, changeGroup: false, statuses: [], comment: true, internalNotes: true, upload: true, linkAssets: false };
     serveTicket(makeTicket({ allowed: staffAllowed }));
     const patches: unknown[] = [];
     let comment: unknown = null;
@@ -466,7 +467,7 @@ describe('SLA y bandejas', () => {
 
   it('la ficha muestra al soporte el seguimiento SLA y permite cambiar impacto y urgencia', async () => {
     mockSession('technician');
-    const staffAllowed = { edit: true, classify: true, changeGroup: false, statuses: [], comment: true, internalNotes: true, upload: true };
+    const staffAllowed = { edit: true, classify: true, changeGroup: false, statuses: [], comment: true, internalNotes: true, upload: true, linkAssets: false };
     serveTicket(
       makeTicket({
         allowed: staffAllowed,

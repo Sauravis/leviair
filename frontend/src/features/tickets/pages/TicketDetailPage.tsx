@@ -10,6 +10,7 @@ import { es } from '@/i18n/es';
 import { ticketsApi, useTicket, type Ticket } from '../api';
 import { PriorityBadge, TicketStatusBadge } from '../components/badges';
 import { TicketActivity } from '../components/TicketActivity';
+import { TicketAssets } from '../components/TicketAssets';
 import { TicketAttachments } from '../components/TicketAttachments';
 import { TicketDetails } from '../components/TicketDetails';
 import { TicketSlaPanel } from '../components/TicketSlaPanel';
@@ -66,6 +67,7 @@ export function TicketDetailPage() {
           <TicketStatusActions ticket={ticket} onFeedback={setFeedback} />
           {ticket.sla && <TicketSlaPanel sla={ticket.sla} />}
           <TicketDetails ticket={ticket} onFeedback={setFeedback} />
+          {(ticket.assets.length > 0 || ticket.allowed.linkAssets) && <TicketAssets ticket={ticket} onFeedback={setFeedback} />}
         </aside>
       </div>
     </div>

@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/Button';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { TextField } from '@/components/ui/fields';
 import { Alert, Card, PageHeader, Spinner } from '@/components/ui/layout';
+import { useAssets } from '@/features/assets/api';
+import { AssetStatusBadge } from '@/features/assets/components/badges';
 import { useAuth } from '@/features/auth/api';
 import { es } from '@/i18n/es';
 import { applyServerErrors, formatDateTime, newPasswordSchema } from '@/lib/forms';
@@ -65,7 +67,36 @@ export function UserDetailPage() {
       ) : (
         <UserSummary user={user} />
       )}
+      {can(Permission.AssetsView) && <UserAssets userId={user.id} />}
     </div>
+  );
+}
+
+/** Equipos asignados ahora a la persona (para quien consulta el inventario). */
+function UserAssets({ userId }: { userId: number }) {
+  const { data, isPending, isError } = useAssets({ assigneeId: String(userId) });
+
+  return (
+    <Card title={es.assets.userSection.title}>
+      {isPending && <Spinner label={es.common.loading} />}
+      {isError && <Alert tone="error">{es.common.loadError}</Alert>}
+      {data && data.data.length === 0 && <p className="text-sm text-slate-500">{es.assets.userSection.empty}</p>}
+      {data && data.data.length > 0 && (
+        <ul className="divide-y divide-slate-100">
+          {data.data.map((asset) => (
+            <li key={asset.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+              <span className="min-w-0">
+                <Link to={`/activos/${asset.id}`} className="font-medium text-blue-700 hover:underline">
+                  {asset.manufacturer} {asset.model}
+                </Link>
+                <span className="ml-2 font-mono text-xs text-slate-500">{asset.code}</span>
+              </span>
+              <AssetStatusBadge status={asset.status} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 

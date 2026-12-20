@@ -12,6 +12,10 @@ export const Permission = {
   TicketsViewAll: 'tickets.view_all',
   CategoriesManage: 'categories.manage',
   SlaManage: 'sla.manage',
+  AssetsView: 'assets.view',
+  AssetsRepair: 'assets.repair',
+  AssetsManage: 'assets.manage',
+  AssetCatalogsManage: 'asset_catalogs.manage',
 } as const;
 
 export type PermissionCode = (typeof Permission)[keyof typeof Permission];
