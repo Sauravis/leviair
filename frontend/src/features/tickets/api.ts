@@ -175,6 +175,7 @@ export const ticketsKeys = {
   detail: (id: number) => ['tickets', 'detail', id] as const,
   catalog: ['tickets', 'catalog'] as const,
   queues: ['tickets', 'queues'] as const,
+  workload: ['tickets', 'workload'] as const,
   assignees: (groupId: number | null) => ['tickets', 'assignees', groupId] as const,
   requesters: (search: string) => ['tickets', 'requesters', search] as const,
   categories: ['ticket-categories'] as const,
@@ -226,6 +227,27 @@ export function useTicketQueues(enabled: boolean) {
   return useQuery({
     queryKey: ticketsKeys.queues,
     queryFn: ({ signal }) => apiGet<{ data: TicketQueues }>('/tickets/queues', { signal }).then((response) => response.data),
+    enabled,
+    refetchInterval: 60_000,
+  });
+}
+
+export interface WorkloadCounts {
+  open: number;
+  pending: number;
+  breached: number;
+}
+
+export interface TicketWorkload {
+  unassigned: WorkloadCounts;
+  assignees: (WorkloadCounts & { user: Reference })[];
+}
+
+/** Tickets abiertos por responsable (solo supervisión). */
+export function useTicketWorkload(enabled: boolean) {
+  return useQuery({
+    queryKey: ticketsKeys.workload,
+    queryFn: ({ signal }) => apiGet<{ data: TicketWorkload }>('/tickets/workload', { signal }).then((response) => response.data),
     enabled,
     refetchInterval: 60_000,
   });

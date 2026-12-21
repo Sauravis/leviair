@@ -768,6 +768,40 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /tickets/workload:
+    get:
+      tags: [Tickets]
+      summary: Carga de trabajo por responsable
+      description: |
+        Permiso: `tickets.view_all`. Tickets abiertos (no resueltos ni cerrados) por responsable, con los
+        pendientes del solicitante y los que tienen algún plazo SLA incumplido. Los que no tienen responsable
+        se cuentan aparte. Solo aparecen las personas con algún ticket abierto, de más a menos carga.
+      operationId: ticketWorkload
+      responses:
+        '200':
+          description: Carga de trabajo.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [unassigned, assignees]
+                    properties:
+                      unassigned: { $ref: '#/components/schemas/WorkloadCounts' }
+                      assignees:
+                        type: array
+                        items:
+                          allOf:
+                            - { $ref: '#/components/schemas/WorkloadCounts' }
+                            - type: object
+                              required: [user]
+                              properties:
+                                user: { $ref: '#/components/schemas/Reference' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /tickets/assignees:
     get:
       tags: [Tickets]
@@ -2019,6 +2053,14 @@ components:
       properties:
         id: { type: integer }
         name: { type: string }
+
+    WorkloadCounts:
+      type: object
+      required: [open, pending, breached]
+      properties:
+        open: { type: integer, description: Tickets abiertos. }
+        pending: { type: integer, description: De ellos, pendientes del solicitante. }
+        breached: { type: integer, description: De ellos, con algún plazo SLA incumplido. }
 
     TicketType:
       type: string

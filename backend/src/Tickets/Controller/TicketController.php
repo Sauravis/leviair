@@ -179,6 +179,12 @@ final readonly class TicketController
         return JsonResponder::send($response, ['data' => $ticket]);
     }
 
+    /** GET /tickets/workload: tickets abiertos por responsable (supervisión). */
+    public function workload(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
+    {
+        return JsonResponder::send($response, ['data' => $this->tickets->workload($this->actor($request))]);
+    }
+
     /** GET /tickets/queues: bandejas del personal de soporte con su número de tickets. */
     public function queues(ServerRequestInterface $request, ResponseInterface $response): ResponseInterface
     {

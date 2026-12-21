@@ -199,6 +199,35 @@ final readonly class TicketRepository
     }
 
     /**
+     * Carga de trabajo: tickets abiertos por responsable (null: sin asignar), con los
+     * pendientes del solicitante y los que tienen algún plazo SLA incumplido. Misma
+     * visibilidad que el listado.
+     *
+     * @return list<array{assigneeId: int|null, name: string|null, open: int, pending: int, breached: int}>
+     */
+    public function workload(TicketActor $actor, DateTimeImmutable $now): array
+    {
+        [$whereSql, $params] = $this->where($actor, ['status' => 'open'], $now);
+        $at = $now->format('Y-m-d H:i:s');
+
+        $statement = $this->pdo->prepare(
+            'SELECT t.assignee_id, u.name, COUNT(*) AS open_count, SUM(t.status = \'pending\') AS pending_count, SUM(' . self::SLA_BREACHED . ') AS breached_count
+             FROM tickets t JOIN priorities p ON p.id = t.priority_id LEFT JOIN users u ON u.id = t.assignee_id'
+            . $whereSql
+            . ' GROUP BY t.assignee_id, u.name ORDER BY t.assignee_id IS NULL, open_count DESC, u.name',
+        );
+        $statement->execute([$at, $at, ...$params]);
+
+        return array_values(array_map(static fn(array $row): array => [
+            'assigneeId' => $row['assignee_id'] !== null ? (int) $row['assignee_id'] : null,
+            'name' => $row['name'] !== null ? (string) $row['name'] : null,
+            'open' => (int) $row['open_count'],
+            'pending' => (int) $row['pending_count'],
+            'breached' => (int) $row['breached_count'],
+        ], $statement->fetchAll()));
+    }
+
+    /**
      * Tickets vinculados a un activo que el actor puede ver (misma visibilidad que el
      * listado): los demás no aparecen ni cuentan, para no revelar que existen.
      *
