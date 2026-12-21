@@ -122,6 +122,25 @@ jobs:
       - name: La API responde a través de Nginx
         run: |
           curl -fsS http://localhost:8080/api/v1/health | tee /dev/stderr | grep -q '"database":"ok"'
+      - name: Mismo origen a través de Nginx y PHP-FPM
+        # Petición real del navegador a http://localhost:8080: el Origin con puerto debe pasar la protección CSRF.
+        # 415 = superó la comprobación de origen y solo se rechaza el tipo de contenido; 403 = origen rechazado;
+        # 422 = JSON vacío que llega al controlador de inicio de sesión. Nada de esto crea sesiones ni datos.
+        run: |
+          check() {
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8080/api/v1/auth/login \
+              -H "Content-Type: $3" ${1:+-H "Origin: $1"} ${4:+--data "$4"})
+            echo "Origin ${1:-(ninguno)} / $3 -> $code (esperado $2)"
+            [ "$code" = "$2" ]
+          }
+          check http://localhost:8080 415 text/plain
+          check '' 415 text/plain
+          check http://localhost:8080 422 application/json '{}'
+          check http://localhost 403 text/plain
+          check http://localhost:8081 403 text/plain
+          check https://localhost:8080 403 text/plain
+          check https://atacante.example 403 application/json '{}'
+          check null 403 text/plain
       - name: La SPA se sirve a través de Nginx
         run: |
           curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
