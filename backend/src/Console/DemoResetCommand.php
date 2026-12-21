@@ -79,6 +79,12 @@ final class DemoResetCommand extends Command
             return Command::FAILURE;
         }
 
+        if (!$this->connections->isConfigured(DatabaseAccount::Owner)) {
+            $io->error('Hace falta la cuenta propietaria (DB_PASSWORD), que el contenedor no recibe. Usa `make demo`.');
+
+            return Command::FAILURE;
+        }
+
         if ($input->getOption('force') !== true && !$io->confirm(sprintf('Se BORRARÁN los usuarios de la base de datos «%s». ¿Continuar?', $this->settings->database->database), false)) {
             return Command::SUCCESS;
         }

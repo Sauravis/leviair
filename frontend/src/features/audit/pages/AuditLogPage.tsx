@@ -1,4 +1,4 @@
-import { useDeferredValue } from 'react';
+import { useDeferredValue, useLayoutEffect, useRef } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 
 import { ApiError } from '@/api/client';
@@ -54,19 +54,33 @@ export function AuditLogPage() {
   const fieldErrors = error instanceof ApiError && error.status === 422 ? error.fieldErrors : {};
   const hasFilters = Object.entries(filters).some(([key, value]) => key !== 'page' && value !== '');
 
+  // El actualizador de setParams recibe los parámetros del último render, no encola como
+  // setState: varios cambios seguidos antes de volver a renderizar perderían los primeros.
+  // `latest` guarda la URL a la que vamos; los renders intermedios no la pisan hasta llegar.
+  const latest = useRef(params);
+  const pending = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (pending.current === null || pending.current === params.toString()) {
+      pending.current = null;
+      latest.current = params;
+    }
+  }, [params]);
+
+  const apply = (next: URLSearchParams) => {
+    if (next.toString() === latest.current.toString()) return;
+    latest.current = next;
+    pending.current = next.toString();
+    setParams(next, { replace: true });
+  };
+
   const update = (changes: Partial<AuditFilters>) => {
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        for (const [key, value] of Object.entries({ page: 1, ...changes })) {
-          const name = PARAM_NAMES[key as keyof AuditFilters];
-          if (value === '' || (key === 'page' && value === 1)) next.delete(name);
-          else next.set(name, String(value));
-        }
-        return next;
-      },
-      { replace: true },
-    );
+    const next = new URLSearchParams(latest.current);
+    for (const [key, value] of Object.entries({ page: 1, ...changes })) {
+      const name = PARAM_NAMES[key as keyof AuditFilters];
+      if (value === '' || (key === 'page' && value === 1)) next.delete(name);
+      else next.set(name, String(value));
+    }
+    apply(next);
   };
 
   const actions = (catalog.data?.actions ?? []).filter((action) => !filters.module || action.module === filters.module);
@@ -187,7 +201,7 @@ export function AuditLogPage() {
             <Button
               variant="secondary"
               onClick={() => {
-                setParams(new URLSearchParams(), { replace: true });
+                apply(new URLSearchParams());
               }}
             >
               {es.audit.clearFilters}

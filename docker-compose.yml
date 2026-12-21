@@ -26,6 +26,14 @@ services:
       dockerfile: docker/php/Dockerfile
       target: dev
     env_file: .env
+    # Cada contenedor recibe solo las credenciales que usa (ADR 0009). La API se conecta
+    # con la cuenta de la aplicación: sin la contraseña de root, la propietaria ni la de
+    # retención. Las migraciones y las pruebas las reciben solo durante el comando
+    # (`docker compose exec -e`, ver el Makefile).
+    environment:
+      DB_ROOT_PASSWORD: ""
+      DB_PASSWORD: ""
+      DB_RETENTION_PASSWORD: ""
     volumes:
       - ./backend:/var/www/backend
       - php_sessions:/var/lib/php/sessions
@@ -42,13 +50,17 @@ services:
     restart: unless-stopped
 
   # Worker: procesa la cola (correo) y las tareas periódicas (SLA, cierre
-  # automático y limpieza). Misma imagen y configuración que la API.
+  # automático y limpieza). Misma imagen que la API.
   worker:
     build:
       context: .
       dockerfile: docker/php/Dockerfile
       target: dev
     env_file: .env
+    # Cuenta de la aplicación y, para la purga de la auditoría, la de retención. Sin root ni la propietaria.
+    environment:
+      DB_ROOT_PASSWORD: ""
+      DB_PASSWORD: ""
     command: ["php", "bin/console", "app:worker"]
     volumes:
       - ./backend:/var/www/backend

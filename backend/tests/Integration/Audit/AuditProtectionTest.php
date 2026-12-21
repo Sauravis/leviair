@@ -12,6 +12,8 @@ use Leviair\Shared\Config\DatabaseSettings;
 use Leviair\Shared\Config\Settings;
 use Leviair\Shared\Database\ConnectionFactory;
 use Leviair\Shared\Database\DatabaseAccount;
+use Leviair\Tests\Support\TemporaryEnvironment;
+use LogicException;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\Test;
@@ -27,6 +29,8 @@ use Psr\Log\NullLogger;
  */
 final class AuditProtectionTest extends TestCase
 {
+    use TemporaryEnvironment;
+
     private ConnectionFactory $factory;
     private PDO $application;
     private PDO $retention;
@@ -42,6 +46,7 @@ final class AuditProtectionTest extends TestCase
 
     protected function tearDown(): void
     {
+        $this->restoreEnv();
         if ($this->rows !== []) {
             $this->retention->exec(sprintf('DELETE FROM audit_logs WHERE id IN (%s)', implode(', ', $this->rows)));
         }
@@ -68,6 +73,65 @@ final class AuditProtectionTest extends TestCase
         $this->assertRejected(1142, fn() => $this->application->exec('ALTER TABLE audit_logs DROP COLUMN ip'));
         $this->assertRejected(1142, fn() => $this->application->exec('DROP TABLE audit_logs'));
         $this->assertRejected(1142, fn() => $this->application->exec('CREATE TABLE audit_copy (id INT)'));
+    }
+
+    #[Test]
+    public function la_cuenta_de_retencion_tampoco_puede_vaciar_la_tabla_ni_quitar_la_proteccion(): void
+    {
+        $this->entry('2026-12-20 10:00:00');
+
+        $this->assertRejected(1142, fn() => $this->retention->exec('TRUNCATE TABLE audit_logs'));
+        $this->assertRejected(1142, fn() => $this->retention->exec('DROP TRIGGER audit_logs_retention_only'));
+        $this->assertRejected(1142, fn() => $this->retention->exec('DROP TRIGGER audit_logs_no_update'));
+        $this->assertRejected(1142, fn() => $this->retention->exec('ALTER TABLE audit_logs DROP COLUMN ip'));
+        $this->assertRejected(1142, fn() => $this->retention->exec('DROP TABLE audit_logs'));
+    }
+
+    #[Test]
+    public function user_identifica_la_cuenta_real_de_cada_conexion(): void
+    {
+        // Sin cuentas anónimas ni PROXY (lo exige el aprovisionamiento), el usuario de USER()
+        // es siempre el de la cuenta autenticada (CURRENT_USER() fuera de un trigger).
+        $settings = Settings::fromEnv()->database;
+        $accounts = [DatabaseAccount::Application, DatabaseAccount::Owner, DatabaseAccount::Retention];
+
+        foreach ($accounts as $account) {
+            $statement = $this->factory->create($account)->query('SELECT USER() AS user_fn, CURRENT_USER() AS current_fn');
+            self::assertNotFalse($statement);
+            $row = $statement->fetch();
+            self::assertIsArray($row);
+            $expected = $settings->credentials($account)?->username;
+            self::assertSame($expected, explode('@', (string) $row['user_fn'])[0], $account->name);
+            self::assertSame($expected, explode('@', (string) $row['current_fn'])[0], $account->name);
+        }
+    }
+
+    #[Test]
+    public function con_la_configuracion_de_la_api_no_se_borra_y_con_la_del_worker_se_purga(): void
+    {
+        $id = $this->entry('2020-01-01 00:00:00');
+        $now = new DateTimeImmutable('2026-12-20 10:00:00');
+
+        // El contenedor de la API no recibe la contraseña de retención ni la propietaria.
+        $this->setEnv('DB_RETENTION_PASSWORD', '');
+        $this->setEnv('DB_PASSWORD', '');
+        $api = new ConnectionFactory(Settings::fromEnv()->database);
+        self::assertFalse($api->isConfigured(DatabaseAccount::Retention));
+        self::assertFalse($api->isConfigured(DatabaseAccount::Owner));
+        try {
+            $api->create(DatabaseAccount::Retention);
+            self::fail('La API ha obtenido una conexión de retención');
+        } catch (LogicException) {
+        }
+        $this->assertRejected(1644, fn() => $api->create()->exec("DELETE FROM audit_logs WHERE id = {$id}"));
+        self::assertSame(0, (new AuditRetention($api, new AuditSettings(365), new NullLogger()))->purge($now));
+        self::assertSame(1, $this->rowsWithId($id));
+
+        // El worker sí la recibe: la purga funciona.
+        $this->restoreEnv();
+        $worker = new ConnectionFactory(Settings::fromEnv()->database);
+        self::assertSame(1, (new AuditRetention($worker, new AuditSettings(365), new NullLogger()))->purge($now));
+        self::assertSame(0, $this->rowsWithId($id));
     }
 
     #[Test]

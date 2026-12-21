@@ -49,11 +49,30 @@ sql() {
     fi
 }
 
+# USER() devuelve el nombre de usuario que envía el cliente. Solo coincide siempre con la
+# cuenta autenticada si no hay cuentas anónimas (''@host aceptaría cualquier nombre, también
+# el de retención) ni permisos PROXY. Si aparece alguna, se para: el trigger dejaría de ser fiable.
+anonymous=$(sql -e "SELECT COUNT(*) FROM mysql.user WHERE user = ''")
+if [ "$anonymous" != "0" ]; then
+    echo "[provision] Hay ${anonymous} cuenta(s) anónima(s) en MySQL. Elimínalas (DROP USER ''@'host') y repite." >&2
+    exit 1
+fi
+# El único PROXY permitido es el que MySQL crea para root@localhost.
+proxies=$(sql -e "SELECT COUNT(*) FROM mysql.proxies_priv WHERE NOT (user = 'root' AND host = 'localhost' AND proxied_user = '' AND proxied_host = '')")
+if [ "$proxies" != "0" ]; then
+    echo "[provision] Hay permisos PROXY en MySQL además del de root@localhost. Revócalos y repite." >&2
+    exit 1
+fi
+
+# Cada ejecución deja los permisos exactos: primero se quitan los que hubiera (también los
+# globales), y después se conceden solo los necesarios.
 sql <<SQL
 CREATE USER IF NOT EXISTS '${APP_USER}'@'%' IDENTIFIED BY '${DB_APP_PASSWORD}';
 ALTER USER '${APP_USER}'@'%' IDENTIFIED BY '${DB_APP_PASSWORD}';
 CREATE USER IF NOT EXISTS '${RETENTION_USER}'@'%' IDENTIFIED BY '${DB_RETENTION_PASSWORD}';
 ALTER USER '${RETENTION_USER}'@'%' IDENTIFIED BY '${DB_RETENTION_PASSWORD}';
+REVOKE IF EXISTS ALL PRIVILEGES ON *.* FROM '${APP_USER}'@'%', '${RETENTION_USER}'@'%';
+REVOKE IF EXISTS GRANT OPTION ON *.* FROM '${APP_USER}'@'%', '${RETENTION_USER}'@'%';
 SQL
 
 for db in $DATABASES; do
@@ -63,7 +82,11 @@ for db in $DATABASES; do
         continue
     fi
 
-    sql -e "GRANT SELECT, INSERT, UPDATE, DELETE ON \`${db}\`.* TO '${APP_USER}'@'%';"
+    sql <<SQL
+REVOKE IF EXISTS ALL PRIVILEGES ON \`${db}\`.* FROM '${APP_USER}'@'%', '${RETENTION_USER}'@'%';
+REVOKE IF EXISTS GRANT OPTION ON \`${db}\`.* FROM '${APP_USER}'@'%', '${RETENTION_USER}'@'%';
+GRANT SELECT, INSERT, UPDATE, DELETE ON \`${db}\`.* TO '${APP_USER}'@'%';
+SQL
 
     table=$(sql -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '${db}' AND TABLE_NAME = 'audit_logs'")
     if [ "$table" != "1" ]; then
@@ -72,6 +95,8 @@ for db in $DATABASES; do
     fi
 
     sql "$db" <<SQL
+REVOKE IF EXISTS ALL PRIVILEGES ON \`${db}\`.\`audit_logs\` FROM '${RETENTION_USER}'@'%';
+REVOKE IF EXISTS GRANT OPTION ON \`${db}\`.\`audit_logs\` FROM '${RETENTION_USER}'@'%';
 GRANT SELECT, DELETE ON \`${db}\`.\`audit_logs\` TO '${RETENTION_USER}'@'%';
 
 DROP TRIGGER IF EXISTS audit_logs_no_update;

@@ -126,8 +126,11 @@ jobs:
         run: |
           curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
           curl -fsS -o /dev/null http://localhost:8080/src/main.tsx
+      - name: Credenciales por contenedor y purga de la auditoría
+        run: sh docker/ci/check-audit-isolation.sh
       - name: Pruebas del backend dentro del contenedor
-        run: docker compose exec -T php composer test -- --colors=never
+        # La API no tiene las contraseñas propietaria ni de retención: make las pasa solo a este proceso.
+        run: make test-backend
       - name: Pruebas extremo a extremo (Playwright)
         env:
           CI: 'true'

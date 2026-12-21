@@ -13,8 +13,9 @@ final readonly class DatabaseSettings
         public int $port,
         public string $database,
         public DatabaseCredentials $application,
-        public DatabaseCredentials $owner,
-        /** Sin configurar, el worker no purga la auditoría (y lo avisa en el log). */
+        /** Solo para migraciones y tareas de administración: la API y el worker no la reciben. */
+        public ?DatabaseCredentials $owner,
+        /** Solo en el worker. Sin configurar, no se purga la auditoría (y se avisa en el log). */
         public ?DatabaseCredentials $retention,
     ) {}
 
@@ -25,18 +26,22 @@ final readonly class DatabaseSettings
             ? Env::string('DB_TEST_DATABASE', 'leviair_test')
             : Env::string('DB_DATABASE');
 
-        $retentionPassword = Env::get('DB_RETENTION_PASSWORD');
-
         return new self(
             host: Env::string('DB_HOST', 'mysql'),
             port: Env::int('DB_PORT', 3306),
             database: $database,
             application: new DatabaseCredentials(Env::string('DB_APP_USERNAME', 'leviair_app'), Env::string('DB_APP_PASSWORD')),
-            owner: new DatabaseCredentials(Env::string('DB_USERNAME'), Env::string('DB_PASSWORD')),
-            retention: $retentionPassword !== null && $retentionPassword !== ''
-                ? new DatabaseCredentials(Env::string('DB_RETENTION_USERNAME', 'leviair_retention'), $retentionPassword)
-                : null,
+            owner: self::optional('DB_USERNAME', 'leviair', 'DB_PASSWORD'),
+            retention: self::optional('DB_RETENTION_USERNAME', 'leviair_retention', 'DB_RETENTION_PASSWORD'),
         );
+    }
+
+    /** Cuenta que solo existe si su contraseña está en el entorno de este proceso. */
+    private static function optional(string $usernameKey, string $defaultUsername, string $passwordKey): ?DatabaseCredentials
+    {
+        $password = Env::get($passwordKey);
+
+        return $password !== null && $password !== '' ? new DatabaseCredentials(Env::string($usernameKey, $defaultUsername), $password) : null;
     }
 
     public function credentials(DatabaseAccount $account): ?DatabaseCredentials

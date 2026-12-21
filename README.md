@@ -99,9 +99,7 @@ git clone https://github.com/Sauravis/leviair.git
 cd leviair
 cp .env.example .env        # y cambia las contraseñas
 docker compose up -d --build --wait
-docker compose exec -T php composer migrate
-docker compose exec -T mysql sh /usr/local/bin/leviair-provision   # cuentas de MySQL y protección de la auditoría
-docker compose exec -T php php bin/console app:demo-reset --force   # datos de demostración
+make demo                   # migra, crea las cuentas de MySQL, protege la auditoría y carga los datos de demostración
 ```
 
 | Servicio | URL |
@@ -111,7 +109,7 @@ docker compose exec -T php php bin/console app:demo-reset --force   # datos de d
 | Mailpit (correo de desarrollo) | http://localhost:8025 |
 | MySQL (clientes locales) | `127.0.0.1:3307` |
 
-Con `make`, los dos primeros comandos tras levantar son `make migrate`. Si tu volumen de MySQL es anterior a la fase 5, sigue los pasos de la [guía de desarrollo](docs/desarrollo.md#cuentas-de-mysql).
+Los contenedores de la API y del worker no reciben la contraseña de `root` ni la de la cuenta propietaria, así que las migraciones la reciben solo durante el comando: sin `make` (por ejemplo, en Windows), sigue los pasos de la [guía de desarrollo](docs/desarrollo.md#cuentas-de-mysql). Lo mismo si tu volumen de MySQL es anterior a la fase 5.
 
 La primera vez tarda unos minutos, porque se instalan las dependencias de Composer y npm dentro de los contenedores. El servicio `worker` arranca solo y envía los correos a Mailpit.
 
@@ -132,9 +130,9 @@ La CI de GitHub Actions ejecuta en cada PR los controles de backend y frontend y
 
 | Comprobación | Cobertura |
 |---|---|
-| PHPUnit | 346 pruebas: unitarias, de integración (incluida la concurrencia de la cola y del inventario con dos conexiones MySQL, y la protección de la auditoría con cada cuenta de MySQL) y de API contra MySQL real. 91 % de líneas del backend |
+| PHPUnit | 351 pruebas: unitarias, de integración (incluida la concurrencia de la cola y del inventario con dos conexiones MySQL, y la protección de la auditoría con cada cuenta de MySQL) y de API contra MySQL real. 91 % de líneas del backend |
 | Análisis estático y estilo | PHPStan nivel 8 y PHP-CS-Fixer |
-| Vitest + MSW | 96 pruebas de componentes y flujos |
+| Vitest + MSW | 97 pruebas de componentes y flujos |
 | Frontend | TypeScript estricto, ESLint y build de producción |
 | Playwright | 16 escenarios extremo a extremo contra Docker, entre ellos el ciclo completo de un ticket, la reactivación, el reparto automático, el correo entregado por el worker, la entrega de un equipo con su vínculo a un ticket y la consulta de la auditoría |
 | Dependencias | `composer audit` y `npm audit` |

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -91,6 +91,24 @@ describe('Auditoría', () => {
     await user.click(screen.getByRole('button', { name: 'Quitar filtros' }));
     await waitFor(() => {
       expect(queries.at(-1)).toBe('?page=1');
+    });
+  });
+
+  it('no pierde un filtro si cambian dos antes de volver a renderizar', async () => {
+    mockSession('admin');
+    const queries: string[] = [];
+    serveList([makeSummary()], queries);
+    renderApp('/auditoria');
+    await screen.findByRole('table');
+
+    // Como dos selecciones rápidas: el segundo cambio llega antes del nuevo render.
+    act(() => {
+      fireEvent.change(screen.getByLabelText('Acción'), { target: { value: 'auth.login_failed' } });
+      fireEvent.change(screen.getByLabelText('Origen'), { target: { value: 'anonymous' } });
+    });
+
+    await waitFor(() => {
+      expect(queries.at(-1)).toBe('?action=auth.login_failed&actorType=anonymous&page=1');
     });
   });
 

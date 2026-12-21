@@ -21,6 +21,15 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). E
 - La actualización de una política SLA se hace en una transacción con bloqueo de la prioridad.
 - La clave `audit_logs.user_id` pasa de `SET NULL` a `RESTRICT`.
 - La API y el worker se conectan con `DB_APP_USERNAME`; `DB_USERNAME` queda para las migraciones y `app:demo-reset`. **Variables nuevas obligatorias:** `DB_APP_PASSWORD` y, para la retención, `DB_RETENTION_PASSWORD`.
+- **Credenciales por contenedor:** la API solo recibe la contraseña de la aplicación, y el worker, además, la de retención. Ninguno recibe ya la de `root` ni la propietaria. Las migraciones, `app:demo-reset` y las pruebas las reciben solo durante el comando (`make` lo hace solo; sin `make`, `docker compose exec -e DB_PASSWORD …`).
+- El aprovisionamiento deja los permisos exactos de cada cuenta (revoca antes los que hubiera) y se para si hay cuentas anónimas o permisos PROXY en MySQL.
+
+### Seguridad
+- Corregido: la API y el worker recibían todas las contraseñas de `.env`, también la de `root` de MySQL, accesible por la red de Docker.
+- Corregido: un permiso de más concedido a mano a las cuentas de la aplicación o de retención sobrevivía al aprovisionamiento.
+
+### Corregido
+- Visor de auditoría: si dos filtros cambiaban antes de volver a renderizar, se perdía el primero.
 - OpenAPI 0.6.0: etiqueta Auditoría y permiso `audit.view`.
 
 ## [0.5.0] - 2026-12-20 · Fase 4 (Inventario de activos)
