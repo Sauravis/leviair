@@ -29,9 +29,22 @@ final class AuditLoggerTest extends DatabaseTestCase
         self::assertNotFalse($statement);
         self::assertSame([
             ['user_id' => $user, 'actor_type' => 'user', 'ip' => '203.0.113.9', 'user_agent' => 'Navegador'],
-            ['user_id' => null, 'actor_type' => 'system', 'ip' => '127.0.0.1', 'user_agent' => 'leviair-console'],
+            ['user_id' => null, 'actor_type' => 'system', 'ip' => null, 'user_agent' => 'leviair-console'],
             ['user_id' => null, 'actor_type' => 'anonymous', 'ip' => '203.0.113.9', 'user_agent' => 'Navegador'],
         ], $statement->fetchAll());
+    }
+
+    #[Test]
+    public function una_accion_de_usuario_lanzada_desde_la_consola_se_guarda_sin_ip(): void
+    {
+        $logger = new AuditLogger($this->pdo, new FrozenClock('2026-12-20 11:00:00'));
+        $user = $this->createUser();
+
+        $logger->record($user, 'auth.logout', 'user', $user, ClientContext::system());
+
+        $statement = $this->pdo->query("SELECT ip, user_agent FROM audit_logs WHERE created_at = '2026-12-20 11:00:00'");
+        self::assertNotFalse($statement);
+        self::assertSame([['ip' => null, 'user_agent' => 'leviair-console']], $statement->fetchAll());
     }
 
     #[Test]
