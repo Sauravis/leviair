@@ -69,6 +69,8 @@ Es una clase pequeña con métodos tipados (`string`, `email`, `int`, `bool`, `o
 
 Las acciones sensibles (inicio y cierre de sesión, cambios de usuarios, contraseñas, sesiones revocadas, departamentos y grupos; los intentos fallidos quedan en `login_attempts`) se registran en `audit_logs` con el autor, la IP, el agente de usuario y los valores anterior y nuevo, **sin hashes ni tokens**. El visor llegará en la fase 5.
 
+> **Actualización (fase 5):** los inicios de sesión fallidos y los bloqueos también se auditan, el registro está protegido frente a la cuenta de la aplicación y tiene visor para la administración. Ver [ADR 0009](0009-auditoria-protegida.md).
+
 ## Alternativas descartadas
 
 - **Dejar que PHP envíe la cookie** (`session_start()` estándar): mezcla cabeceras globales con PSR-7 y complica las pruebas en proceso.

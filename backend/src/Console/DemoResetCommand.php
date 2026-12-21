@@ -9,6 +9,8 @@ use Leviair\Assets\Repository\CatalogRepository;
 use Leviair\Assets\Service\AssetService;
 use Leviair\Auth\Domain\AuthenticatedUser;
 use Leviair\Shared\Config\Settings;
+use Leviair\Shared\Database\ConnectionFactory;
+use Leviair\Shared\Database\DatabaseAccount;
 use Leviair\Shared\Http\ClientContext;
 use Leviair\Shared\Http\Input;
 use Leviair\Tickets\Domain\TicketActor;
@@ -47,6 +49,7 @@ final class DemoResetCommand extends Command
 
     public function __construct(
         private readonly PDO $pdo,
+        private readonly ConnectionFactory $connections,
         private readonly Settings $settings,
         private readonly UserService $users,
         private readonly DepartmentRepository $departments,
@@ -76,15 +79,24 @@ final class DemoResetCommand extends Command
             return Command::FAILURE;
         }
 
+        if (!$this->connections->isConfigured(DatabaseAccount::Owner)) {
+            $io->error('Hace falta la cuenta propietaria (DB_PASSWORD), que el contenedor no recibe. Usa `make demo`.');
+
+            return Command::FAILURE;
+        }
+
         if ($input->getOption('force') !== true && !$io->confirm(sprintf('Se BORRARÁN los usuarios de la base de datos «%s». ¿Continuar?', $this->settings->database->database), false)) {
             return Command::SUCCESS;
         }
 
-        $this->pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+        // Vaciar tablas (también audit_logs) es DDL: solo lo puede hacer la cuenta
+        // propietaria, nunca la de la aplicación. Este comando no existe en producción.
+        $owner = $this->connections->create(DatabaseAccount::Owner);
+        $owner->exec('SET FOREIGN_KEY_CHECKS = 0');
         foreach (self::TABLES as $table) {
-            $this->pdo->exec("TRUNCATE TABLE {$table}");
+            $owner->exec("TRUNCATE TABLE {$table}");
         }
-        $this->pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+        $owner->exec('SET FOREIGN_KEY_CHECKS = 1');
 
         $now = gmdate('Y-m-d H:i:s');
         $systems = $this->departments->insert('Sistemas', $now);

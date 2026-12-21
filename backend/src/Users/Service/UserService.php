@@ -101,14 +101,20 @@ final readonly class UserService
             ]);
             $this->users->replaceGroups($id, $groupIds);
 
-            $this->audit->record($actor?->id, 'user.created', 'user', $id, $client, null, [
+            $values = [
                 'name' => $name,
                 'email' => $email,
                 'role' => $role->value,
                 'departmentId' => $departmentId,
                 'isActive' => $isActive,
                 'groupIds' => $groupIds,
-            ]);
+            ];
+            // Sin actor: alta desde la consola (primer administrador).
+            if ($actor === null) {
+                $this->audit->system('user.created', 'user', $id, null, $values, $client);
+            } else {
+                $this->audit->record($actor->id, 'user.created', 'user', $id, $client, null, $values);
+            }
 
             return $id;
         });

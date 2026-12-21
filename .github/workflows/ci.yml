@@ -39,6 +39,11 @@ jobs:
       DB_TEST_DATABASE: leviair_test
       DB_USERNAME: leviair
       DB_PASSWORD: ci_password
+      # Cuentas por responsabilidad (ADR 0009): las crea el aprovisionamiento como root.
+      DB_APP_USERNAME: leviair_app
+      DB_APP_PASSWORD: ci_app_password
+      DB_RETENTION_USERNAME: leviair_retention
+      DB_RETENTION_PASSWORD: ci_retention_password
     steps:
       - uses: actions/checkout@v7
 
@@ -62,10 +67,16 @@ jobs:
         run: composer cs
       - name: Análisis estático (PHPStan)
         run: composer analyse -- --no-progress
-      - name: Pruebas (PHPUnit) con cobertura
-        run: composer test:coverage -- --colors=never
       - name: Migraciones (Phinx)
         run: vendor/bin/phinx migrate -e testing
+      - name: Cuentas de MySQL y protección de la auditoría
+        env:
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          PROVISION_DATABASES: leviair_test
+        run: sh ../docker/mysql/provision-accounts.sh
+      - name: Pruebas (PHPUnit) con cobertura
+        run: composer test:coverage -- --colors=never
 
   frontend:
     name: Frontend (Node 22)
@@ -102,8 +113,12 @@ jobs:
           cp .env.example .env
           sed -i "s/^DB_PASSWORD=.*/DB_PASSWORD=ci_$(openssl rand -hex 12)/" .env
           sed -i "s/^DB_ROOT_PASSWORD=.*/DB_ROOT_PASSWORD=ci_$(openssl rand -hex 12)/" .env
+          sed -i "s/^DB_APP_PASSWORD=.*/DB_APP_PASSWORD=ci_$(openssl rand -hex 12)/" .env
+          sed -i "s/^DB_RETENTION_PASSWORD=.*/DB_RETENTION_PASSWORD=ci_$(openssl rand -hex 12)/" .env
       - name: Levantar servicios
         run: docker compose up -d --build --wait --wait-timeout 600
+      - name: Migraciones y protección de la auditoría
+        run: make migrate migrate-test
       - name: La API responde a través de Nginx
         run: |
           curl -fsS http://localhost:8080/api/v1/health | tee /dev/stderr | grep -q '"database":"ok"'
@@ -111,8 +126,11 @@ jobs:
         run: |
           curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
           curl -fsS -o /dev/null http://localhost:8080/src/main.tsx
+      - name: Credenciales por contenedor y purga de la auditoría
+        run: sh docker/ci/check-audit-isolation.sh
       - name: Pruebas del backend dentro del contenedor
-        run: docker compose exec -T php composer test -- --colors=never
+        # La API no tiene las contraseñas propietaria ni de retención: make las pasa solo a este proceso.
+        run: make test-backend
       - name: Pruebas extremo a extremo (Playwright)
         env:
           CI: 'true'

@@ -12,6 +12,7 @@ use Leviair\Kernel;
 use Leviair\Shared\Clock\Clock;
 use Leviair\Shared\Config\Settings;
 use Leviair\Shared\Database\ConnectionFactory;
+use Leviair\Shared\Database\DatabaseAccount;
 use Leviair\Shared\Http\ApiException;
 use Leviair\Shared\Http\ClientContext;
 use Leviair\Shared\Http\Input;
@@ -66,7 +67,8 @@ final class AssetConcurrencyTest extends TestCase
         $this->first->exec("DELETE FROM asset_assignments WHERE asset_id IN (SELECT id FROM assets WHERE category_id = {$this->category})");
         $this->first->exec("DELETE FROM assets WHERE category_id = {$this->category}");
         $this->first->exec("DELETE FROM asset_categories WHERE id = {$this->category}");
-        $this->first->exec("DELETE FROM audit_logs WHERE user_id IN ({$ids})");
+        // Solo la cuenta de retención puede borrar auditoría (trigger de audit_logs).
+        (new ConnectionFactory(Settings::fromEnv()->database))->create(DatabaseAccount::Retention)->exec("DELETE FROM audit_logs WHERE user_id IN ({$ids})");
         $this->first->exec("DELETE FROM users WHERE id IN ({$ids})");
     }
 

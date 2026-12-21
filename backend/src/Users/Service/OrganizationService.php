@@ -83,7 +83,7 @@ final readonly class OrganizationService
 
         $id = $this->transactions->run(function () use ($actor, $client, $name, $description, $autoAssign): int {
             $id = $this->groups->insert($name, $description, $autoAssign, $this->now());
-            $this->audit->record($actor->id, 'group.created', 'support_group', $id, $client, null, ['name' => $name, 'description' => $description, 'autoAssign' => $autoAssign]);
+            $this->audit->record($actor->id, 'support_group.created', 'support_group', $id, $client, null, ['name' => $name, 'description' => $description, 'autoAssign' => $autoAssign]);
 
             return $id;
         });
@@ -103,7 +103,7 @@ final readonly class OrganizationService
             $this->groups->update($id, $name, $description, $autoAssign, $this->now());
             $this->audit->record(
                 $actor->id,
-                'group.updated',
+                'support_group.updated',
                 'support_group',
                 $id,
                 $client,
@@ -127,7 +127,7 @@ final readonly class OrganizationService
 
         $this->transactions->run(function () use ($actor, $client, $id, $current): void {
             $this->groups->delete($id);
-            $this->audit->record($actor->id, 'group.deleted', 'support_group', $id, $client, ['name' => $current['name']]);
+            $this->audit->record($actor->id, 'support_group.deleted', 'support_group', $id, $client, ['name' => $current['name']]);
         });
     }
 

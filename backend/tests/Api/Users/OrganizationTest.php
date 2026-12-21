@@ -86,7 +86,7 @@ final class OrganizationTest extends ApiTestCase
             ['tickets.create'],
             ['assets.repair', 'assets.view', 'tickets.create', 'tickets.handle'],
             ['assets.manage', 'assets.repair', 'assets.view', 'tickets.create', 'tickets.handle', 'tickets.view_all', 'users.view'],
-            ['asset_catalogs.manage', 'assets.manage', 'assets.repair', 'assets.view', 'categories.manage', 'departments.manage', 'groups.manage', 'sla.manage', 'tickets.create', 'tickets.handle', 'tickets.view_all', 'users.manage', 'users.view'],
+            ['asset_catalogs.manage', 'assets.manage', 'assets.repair', 'assets.view', 'audit.view', 'categories.manage', 'departments.manage', 'groups.manage', 'sla.manage', 'tickets.create', 'tickets.handle', 'tickets.view_all', 'users.manage', 'users.view'],
         ], array_column($roles, 'permissions'));
     }
 }

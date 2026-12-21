@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Leviair\Tests\Api;
 
+use Leviair\Shared\Config\DatabaseCredentials;
 use Leviair\Shared\Config\DatabaseSettings;
 use Leviair\Shared\Database\ConnectionFactory;
 use Leviair\Tests\Support\ApiTestCase;
@@ -28,7 +29,7 @@ final class HealthTest extends ApiTestCase
     public function devuelve_503_cuando_la_base_de_datos_no_responde(): void
     {
         $response = $this->request('GET', '/api/v1/health', containerOverrides: [
-            ConnectionFactory::class => new ConnectionFactory(new DatabaseSettings('127.0.0.1', 1, 'nada', 'nadie', 'x')),
+            ConnectionFactory::class => new ConnectionFactory(new DatabaseSettings('127.0.0.1', 1, 'nada', new DatabaseCredentials('nadie', 'x'), new DatabaseCredentials('nadie', 'x'), null)),
         ]);
         $body = $this->json($response);
 

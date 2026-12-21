@@ -6,7 +6,7 @@ namespace Leviair\Auth\Domain;
 
 /**
  * Códigos de permiso. El código comprueba permisos, nunca nombres de rol.
- * Deben coincidir con la tabla permissions (migraciones CreateAccessControl, AddTicketPermissions, AddSlaPermission y AddAssetPermissions).
+ * Deben coincidir con la tabla permissions (migraciones CreateAccessControl, AddTicketPermissions, AddSlaPermission, AddAssetPermissions y AddAuditPermission).
  */
 final class Permission
 {
@@ -32,4 +32,6 @@ final class Permission
     public const string ASSETS_MANAGE = 'assets.manage';
     /** Categorías de activos y ubicaciones. */
     public const string ASSET_CATALOGS_MANAGE = 'asset_catalogs.manage';
+    /** Consultar el registro de auditoría (solo administración). */
+    public const string AUDIT_VIEW = 'audit.view';
 }

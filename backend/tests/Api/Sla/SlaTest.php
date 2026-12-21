@@ -228,7 +228,7 @@ final class SlaTest extends TicketApiTestCase
 
         $updated = $this->request('PATCH', '/api/v1/sla/policies/P3', ['responseMinutes' => 120, 'resolutionMinutes' => 960]);
         self::assertSame(200, $updated->getStatusCode(), (string) $updated->getBody());
-        self::assertCount(1, $this->auditEntries('sla.updated'));
+        self::assertCount(1, $this->auditEntries('sla_policy.updated'));
 
         // Los tickets nuevos usan los objetivos nuevos.
         $id = $this->ticketOpenedBy($this->user);

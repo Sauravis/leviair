@@ -12,9 +12,47 @@
 cp .env.example .env
 ```
 
-Cambia como mínimo `DB_PASSWORD` y `DB_ROOT_PASSWORD`. El archivo `.env` está en `.gitignore` y **nunca** debe subirse al repositorio.
+Cambia como mínimo `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `DB_APP_PASSWORD` y `DB_RETENTION_PASSWORD`. El archivo `.env` está en `.gitignore` y **nunca** debe subirse al repositorio.
 
 > El script de MySQL que crea la base de datos de pruebas solo se ejecuta la primera vez que se inicializa el volumen. Si cambias las credenciales después, ejecuta `docker compose down -v` (borra los datos locales) y vuelve a levantar el entorno.
+
+### Cuentas de MySQL
+
+Desde la fase 5 hay una cuenta por responsabilidad (detalle en el [ADR 0009](adr/0009-auditoria-protegida.md)):
+
+| Cuenta | Variables | Para qué |
+|---|---|---|
+| Propietaria | `DB_USERNAME`, `DB_PASSWORD` | Migraciones, `app:demo-reset` y preparación de las pruebas |
+| Aplicación | `DB_APP_USERNAME`, `DB_APP_PASSWORD` | API y worker: solo `SELECT`, `INSERT`, `UPDATE` y `DELETE` |
+| Retención | `DB_RETENTION_USERNAME`, `DB_RETENTION_PASSWORD` | Borrar entradas de auditoría caducadas (`AUDIT_RETENTION_DAYS`, 365 por defecto) |
+
+- `docker/mysql/provision-accounts.sh` crea las cuentas de la aplicación y de retención, concede sus permisos y protege `audit_logs` con dos triggers. Se ejecuta como `root` en el contenedor de MySQL: al iniciar el volumen y tras cada `make migrate` o `make migrate-test`. A mano: `make db-provision`.
+- Si dejas `DB_RETENTION_PASSWORD` vacía, la purga de la auditoría se omite (con un aviso en los logs del worker).
+- **Cada contenedor recibe solo sus credenciales:** `docker-compose.yml` deja vacías en `php` las contraseñas de `root`, la propietaria y la de retención, y en `worker` las de `root` y la propietaria. La API no puede autenticarse con ninguna de esas cuentas.
+- **Los comandos que necesitan la cuenta propietaria** (migraciones, `app:demo-reset` y pruebas del backend) **o la de retención** (pruebas del backend) la reciben solo para ese proceso con `docker compose exec -e`. Los `make` lo hacen solos, leyéndola de `.env` sin imprimirla. Sin `make`, carga antes las variables en tu shell y pásalas con `-e`:
+
+  ```powershell
+  # PowerShell, desde la raíz del repositorio
+  $env:DB_PASSWORD = (Select-String -Path .env -Pattern '^DB_PASSWORD=(.*)$').Matches[0].Groups[1].Value
+  $env:DB_RETENTION_PASSWORD = (Select-String -Path .env -Pattern '^DB_RETENTION_PASSWORD=(.*)$').Matches[0].Groups[1].Value
+  docker compose exec -T -e DB_PASSWORD php composer migrate
+  ```
+
+  ```bash
+  # bash
+  export DB_PASSWORD="$(sed -n 's/^DB_PASSWORD=//p' .env | tr -d '\r')"
+  export DB_RETENTION_PASSWORD="$(sed -n 's/^DB_RETENTION_PASSWORD=//p' .env | tr -d '\r')"
+  docker compose exec -T -e DB_PASSWORD php composer migrate
+  ```
+
+- `sh docker/ci/check-audit-isolation.sh` comprueba el reparto de credenciales y que el worker purga de verdad (crea una entrada vencida de prueba).
+
+**Volumen creado antes de la fase 5.** Añade las variables nuevas a tu `.env` (mira `.env.example`) y ejecuta:
+
+```bash
+docker compose up -d --wait   # recrea los contenedores con las variables nuevas
+make migrate migrate-test     # migra y aprovisiona las dos bases de datos
+```
 
 ## 3. Servicios
 
@@ -40,15 +78,16 @@ Todos los puertos se publican solo en `127.0.0.1`.
 | Estado | `make ps` | `docker compose ps` |
 | Logs | `make logs` | `docker compose logs -f` |
 | Shell PHP | `make sh-php` | `docker compose exec php sh` |
-| Pruebas backend | `make test-backend` | `docker compose exec -T php composer test` |
+| Pruebas backend | `make test-backend` | `docker compose exec -T -e DB_PASSWORD -e DB_RETENTION_PASSWORD php composer test` (variables cargadas como en § 2) |
 | Pruebas frontend | `make test-frontend` | `docker compose exec -T node npm test` |
-| QA backend | `make qa-backend` | `docker compose exec -T php composer qa` |
+| QA backend | `make qa-backend` | `docker compose exec -T -e DB_PASSWORD -e DB_RETENTION_PASSWORD php composer qa` |
 | QA frontend | `make qa-frontend` | `docker compose exec -T node sh -c "npm run typecheck && npm run lint && npm test && npm run build"` |
 | Corregir estilo PHP | `make fix` | `docker compose exec -T php composer cs:fix` |
-| Migraciones | `make migrate` | `docker compose exec php composer migrate` |
-| Migraciones (pruebas) | `make migrate-test` | `docker compose exec php composer migrate:test` |
+| Migraciones (y aprovisionar) | `make migrate` | `docker compose exec -T -e DB_PASSWORD php composer migrate`, y después la fila siguiente |
+| Aprovisionar cuentas y triggers | `make db-provision` | `docker compose exec -T mysql sh /usr/local/bin/leviair-provision` |
+| Migraciones (pruebas) | `make migrate-test` | `docker compose exec -T -e DB_PASSWORD php composer migrate:test`, y después aprovisionar |
 | Nueva migración | — | `docker compose exec php vendor/bin/phinx create NombreEnCamelCase` |
-| Datos de demostración | `make demo` | `docker compose exec -T php php bin/console app:demo-reset --force` |
+| Datos de demostración | `make demo` | `docker compose exec -T -e DB_PASSWORD php php bin/console app:demo-reset --force` |
 | Logs del worker | `make worker-logs` | `docker compose logs -f worker` |
 | Ejecutar ya las tareas y vaciar la cola | `make worker-once` | `docker compose exec -T worker php bin/console app:worker --once` |
 | Pruebas extremo a extremo | `make e2e` | Ver [§ 5](#extremo-a-extremo-playwright) |
@@ -100,8 +139,10 @@ docker compose exec node npm install paquete
 | `Api` | Endpoints completos ejecutando Slim en proceso (PSR-7), sin servidor HTTP | `leviair_test` |
 
 - `phpunit.xml` fuerza `APP_ENV=testing`. En ese entorno la aplicación usa **siempre** `DB_TEST_DATABASE`, nunca la base de datos de desarrollo.
-- Cobertura: `docker compose exec -T php composer test:coverage`. Objetivo mínimo: 80 % en `Service/` y `Domain/`.
+- Las pruebas necesitan la contraseña propietaria (el arranque migra `leviair_test`) y la de retención. Sin ellas fallan con «Falta la variable de entorno obligatoria DB_PASSWORD». `make test-backend` las pasa.
+- Cobertura: `docker compose exec -T -e DB_PASSWORD -e DB_RETENTION_PASSWORD php composer test:coverage`. Objetivo mínimo: 80 % en `Service/` y `Domain/`.
 - `tests/Support/DatabaseTestCase` envuelve cada prueba en una transacción que se deshace al terminar, y ofrece ayudantes como `createUser('admin')`, `createGroup(...)` o `auditEntries()`.
+- **La auditoría no se puede borrar con la cuenta normal**, tampoco en `leviair_test`. Las pruebas que confirman datos fuera de una transacción y necesitan limpiar entradas usan `ConnectionFactory::create(DatabaseAccount::Retention)`, como `AuditProtectionTest`.
 - `tests/Support/ApiTestCase` simula un navegador con cookies y token CSRF automáticos: `actingAs('supervisor')`, `request('POST', '/users', [...])`, `newBrowser()` para una segunda sesión. El reloj se controla con `FrozenClock`.
 
 ### Frontend (`frontend/src/**/*.test.ts(x)`)
@@ -117,7 +158,8 @@ docker compose exec node npm install paquete
 - Sin `make` (PowerShell, desde la raíz del repositorio):
 
   ```powershell
-  docker compose exec -T php php bin/console app:demo-reset --force
+  $env:DB_PASSWORD = (Select-String -Path .env -Pattern '^DB_PASSWORD=(.*)$').Matches[0].Groups[1].Value
+  docker compose exec -T -e DB_PASSWORD php php bin/console app:demo-reset --force
   docker run --rm --ipc=host --network container:leviair-nginx-1 -e E2E_BASE_URL=http://localhost `
     -v "${PWD}/frontend:/app" -v leviair_node_modules:/app/node_modules -w /app `
     mcr.microsoft.com/playwright:v1.66.1-noble npx playwright test
@@ -159,4 +201,9 @@ docker compose exec node npm install paquete
 | Vite muestra «Failed to resolve import» de un archivo que sí existe (Windows) | El polling perdió un archivo nuevo. Ejecuta `docker compose restart node`. |
 | «Demasiados intentos» al iniciar sesión en desarrollo | Espera 15 minutos o ejecuta `make demo` (vacía `login_attempts`). |
 | No llegan correos ni avisos SLA | Comprueba que el servicio `worker` está `healthy` (`docker compose ps`) y revisa sus logs. Los trabajos fallidos quedan en la tabla `jobs` con `status = failed` y el último error. |
+| «Hace falta la cuenta propietaria (DB_PASSWORD)» o «Falta la variable de entorno obligatoria DB_PASSWORD» | El contenedor `php` no tiene la contraseña propietaria a propósito. Usa `make` o pásala con `-e DB_PASSWORD` (§ 2). |
+| `[provision] Hay … cuenta(s) anónima(s)` o `… permisos PROXY` | Alguien ha creado una cuenta anónima o un permiso PROXY en MySQL: con ellos, el trigger de la auditoría no es fiable. Elimínalos como `root` y repite `make db-provision`. |
+| `Access denied for user 'leviair_app'` o `/health` con la base de datos en `error` | Faltan las cuentas de la fase 5. Revisa las variables `DB_APP_*` y `DB_RETENTION_*` de `.env` y ejecuta `docker compose up -d --wait` y `make migrate migrate-test`. |
+| `SQLSTATE[45000]` al modificar o borrar `audit_logs` | Es la protección de la auditoría. Solo la cuenta de retención puede borrar entradas, y nadie puede modificarlas. |
+| Una migración falla con `1644` al actualizar filas de `audit_logs` | Es intencionado: ninguna cuenta puede modificar la auditoría. Resuelve los cambios de formato al leer, como los códigos antiguos en `AuditCatalog`. Si una migración vuelve a crear la tabla, aprovisiona después (`make migrate` ya lo hace) para recuperar los triggers y los permisos. |
 | Datos raros en la sesión tras `make demo` | Los usuarios se recrean. Cierra la sesión y vuelve a entrar con una cuenta de demostración. |

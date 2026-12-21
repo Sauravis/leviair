@@ -2,7 +2,37 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El proyecto sigue [SemVer](https://semver.org/lang/es/).
 
-## [0.5.0] - Sin publicar · Fase 4 (Inventario de activos)
+## [0.6.0] - Sin publicar · Fase 5 (Auditoría y trazabilidad)
+
+### Añadido
+- **Visor de auditoría** (`/auditoria`) para la administración: filtros por módulo, acción, origen, entidad, autor, IP y fechas en la URL, paginación y detalle con los valores anteriores y nuevos, la IP y el navegador. Enlaces «Ver auditoría» en las fichas de usuarios, tickets y activos.
+- **API de consulta:** `GET /audit`, `GET /audit/catalog` y `GET /audit/{id}`, con filtros cerrados (`422` ante cualquier valor fuera del catálogo, IP no válida, fechas mal formadas o intervalos de más de un año) y claves sensibles mostradas como `[oculto]`.
+- Permiso `audit.view`, solo para la administración.
+- **Registro protegido en MySQL:** cuentas separadas para la aplicación (solo DML), la retención (solo `SELECT` y `DELETE` en `audit_logs`) y las migraciones. Dos triggers impiden modificar entradas y borrarlas con cualquier cuenta que no sea la de retención; se comprueba la cuenta autenticada (`USER()`), no una variable de sesión.
+- **Retención configurable** (`AUDIT_RETENTION_DAYS`, 365 días por defecto, de 30 a 3650) en el mantenimiento horario del worker, por lotes y sin bloquear las inserciones.
+- **Inicios de sesión fallidos** (`auth.login_failed`, con el motivo y sin guardar el correo escrito) y **bloqueos** (`auth.locked`, una vez por bloqueo, por correo o por IP).
+- **Origen de cada entrada** (`actor_type`): usuario, sistema o anónimo.
+- Script `docker/mysql/provision-accounts.sh` y objetivo `make db-provision`; `make migrate` y `make migrate-test` aprovisionan al terminar.
+- [ADR 0009](docs/adr/0009-auditoria-protegida.md) y [documentación de la fase 5](docs/fases/fase-5.md).
+
+### Cambiado
+- **Catálogo único de acciones:** el registro rechaza acciones desconocidas o con otro tipo de entidad. Los grupos se auditan como `support_group.*`, las categorías de tickets como `ticket_category.*` y las políticas SLA como `sla_policy.updated` sobre la prioridad. Las entradas antiguas no se reescriben: se traducen al leer y al filtrar.
+- El cierre automático, los incumplimientos de SLA y la reactivación por respuesta del solicitante se registran como acciones del sistema; la solicitud de recuperación de contraseña, como anónima.
+- La actualización de una política SLA se hace en una transacción con bloqueo de la prioridad.
+- La clave `audit_logs.user_id` pasa de `SET NULL` a `RESTRICT`.
+- La API y el worker se conectan con `DB_APP_USERNAME`; `DB_USERNAME` queda para las migraciones y `app:demo-reset`. **Variables nuevas obligatorias:** `DB_APP_PASSWORD` y, para la retención, `DB_RETENTION_PASSWORD`.
+- **Credenciales por contenedor:** la API solo recibe la contraseña de la aplicación, y el worker, además, la de retención. Ninguno recibe ya la de `root` ni la propietaria. Las migraciones, `app:demo-reset` y las pruebas las reciben solo durante el comando (`make` lo hace solo; sin `make`, `docker compose exec -e DB_PASSWORD …`).
+- El aprovisionamiento deja los permisos exactos de cada cuenta (revoca antes los que hubiera) y se para si hay cuentas anónimas o permisos PROXY en MySQL.
+
+### Seguridad
+- Corregido: la API y el worker recibían todas las contraseñas de `.env`, también la de `root` de MySQL, accesible por la red de Docker.
+- Corregido: un permiso de más concedido a mano a las cuentas de la aplicación o de retención sobrevivía al aprovisionamiento.
+
+### Corregido
+- Visor de auditoría: si dos filtros cambiaban antes de volver a renderizar, se perdía el primero.
+- OpenAPI 0.6.0: etiqueta Auditoría y permiso `audit.view`.
+
+## [0.5.0] - 2026-12-20 · Fase 4 (Inventario de activos)
 
 ### Añadido
 - **Inventario de activos** (`/activos`): alta, edición y retirada de equipos con código de inventario y número de serie únicos (sin distinguir mayúsculas ni acentos), tipo, categoría, fabricante, modelo, ubicación, compra (fecha, proveedor, coste), fin de garantía y notas. Búsqueda, filtros por estado, tipo, categoría, ubicación y responsable, orden por código, actividad o garantía, y paginación.

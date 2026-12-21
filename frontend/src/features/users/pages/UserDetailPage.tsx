@@ -11,6 +11,7 @@ import { TextField } from '@/components/ui/fields';
 import { Alert, Card, PageHeader, Spinner } from '@/components/ui/layout';
 import { useAssets } from '@/features/assets/api';
 import { AssetStatusBadge } from '@/features/assets/components/badges';
+import { AuditTrailLink } from '@/features/audit/components/AuditTrailLink';
 import { useAuth } from '@/features/auth/api';
 import { es } from '@/i18n/es';
 import { applyServerErrors, formatDateTime, newPasswordSchema } from '@/lib/forms';
@@ -43,7 +44,7 @@ export function UserDetailPage() {
       <Link to="/usuarios" className="text-sm font-medium text-blue-700 hover:underline">
         ← {es.common.back}
       </Link>
-      <PageHeader title={user.name} subtitle={user.email} />
+      <PageHeader title={user.name} subtitle={user.email} actions={<AuditTrailLink entityType="user" id={user.id} />} />
       {flash && <Alert tone="success">{flash}</Alert>}
       {isSelf && canManage && <Alert tone="info">{es.users.selfNotice}</Alert>}
 

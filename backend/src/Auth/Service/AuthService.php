@@ -51,8 +51,9 @@ final readonly class AuthService
             $this->hasher->verifyDummy($password);
         }
 
-        if ($account === null || !$this->hasher->verify($password, $account['password_hash']) || !$account['is_active']) {
-            $this->throttle->recordFailure($email, $client->ip);
+        $verified = $account !== null && $this->hasher->verify($password, $account['password_hash']);
+        if ($account === null || !$verified || !$account['is_active']) {
+            $this->recordFailedLogin($account, $verified, $email, $client);
 
             throw ApiException::invalidCredentials();
         }
@@ -82,6 +83,36 @@ final readonly class AuthService
         $this->session->set(self::KEY_CSRF_TOKEN, $csrfToken);
 
         return ['user' => $user, 'csrfToken' => $csrfToken];
+    }
+
+    /**
+     * Fallo de inicio de sesión: control de intentos y auditoría.
+     *
+     * - Se audita igual exista o no la cuenta (mismo coste: no hay diferencia de
+     *   tiempo que revele qué correos existen), pero el correo tecleado nunca se
+     *   guarda en la auditoría: a veces es una contraseña escrita en el campo equivocado.
+     * - El volumen está acotado por el propio límite: con el correo o la IP
+     *   bloqueados no se llega a esta comprobación, y el bloqueo se audita una vez.
+     *
+     * @param array{id: int, email: string, password_hash: string, is_active: bool}|null $account
+     */
+    private function recordFailedLogin(?array $account, bool $verified, string $email, ClientContext $client): void
+    {
+        $locked = $this->throttle->recordFailure($email, $client->ip);
+        $userId = $account['id'] ?? null;
+        $reason = match (true) {
+            $account === null => 'unknown_account',
+            !$verified => 'wrong_password',
+            default => 'inactive_account',
+        };
+
+        $this->audit->anonymous('auth.login_failed', 'user', $userId, $client, ['reason' => $reason]);
+        foreach ($locked as $scope) {
+            $this->audit->anonymous('auth.locked', 'user', $scope === 'email' ? $userId : null, $client, [
+                'scope' => $scope,
+                'minutes' => intdiv(LoginThrottle::WINDOW_SECONDS, 60),
+            ]);
+        }
     }
 
     public function logout(AuthenticatedUser $user, ClientContext $client): void

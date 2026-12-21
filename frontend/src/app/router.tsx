@@ -5,6 +5,8 @@ import { AssetCreatePage } from '@/features/assets/pages/AssetCreatePage';
 import { AssetDetailPage } from '@/features/assets/pages/AssetDetailPage';
 import { AssetsListPage } from '@/features/assets/pages/AssetsListPage';
 import { MyAssetsPage } from '@/features/assets/pages/MyAssetsPage';
+import { AuditEntryPage } from '@/features/audit/pages/AuditEntryPage';
+import { AuditLogPage } from '@/features/audit/pages/AuditLogPage';
 import { GuestOnly, RequireAuth, RequirePermission } from '@/features/auth/components/guards';
 import { SessionWatcher } from '@/features/auth/components/SessionWatcher';
 import { AccountPage } from '@/features/auth/pages/AccountPage';
@@ -105,6 +107,14 @@ export const routes: RouteObject[] = [
               {
                 element: <RequirePermission anyOf={[Permission.SlaManage, Permission.TicketsViewAll, Permission.TicketsHandle]} />,
                 children: [{ path: 'sla', element: <SlaPoliciesPage /> }],
+              },
+              {
+                path: 'auditoria',
+                element: <RequirePermission anyOf={[Permission.AuditView]} />,
+                children: [
+                  { index: true, element: <AuditLogPage /> },
+                  { path: ':id', element: <AuditEntryPage /> },
+                ],
               },
               { path: '*', element: <NotFoundPage /> },
             ],

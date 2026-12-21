@@ -51,6 +51,7 @@ describe('Layout de la aplicación', () => {
         'Categorías de activos',
         'Ubicaciones',
         'Políticas SLA',
+        'Auditoría',
         'Notificaciones',
         'Mi cuenta',
       ],

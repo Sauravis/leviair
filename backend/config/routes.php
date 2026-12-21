@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Leviair\Assets\Controller\AssetController;
 use Leviair\Assets\Controller\CatalogController;
+use Leviair\Audit\AuditController;
 use Leviair\Auth\Controller\AuthController;
 use Leviair\Auth\Domain\Permission;
 use Leviair\Auth\Middleware\AuthenticateMiddleware;
@@ -131,6 +132,12 @@ return static function (App $app): void {
                 $auth->patch($path . '/{id:[0-9]+}', [CatalogController::class, 'update'])->add($assetCatalogs)->setArgument('catalog', $catalog);
                 $auth->delete($path . '/{id:[0-9]+}', [CatalogController::class, 'delete'])->add($assetCatalogs)->setArgument('catalog', $catalog);
             }
+
+            // Registro de auditoría (solo lectura, administración)
+            $auditView = new RequirePermission(Permission::AUDIT_VIEW);
+            $auth->get('/audit', [AuditController::class, 'index'])->add($auditView);
+            $auth->get('/audit/catalog', [AuditController::class, 'catalog'])->add($auditView);
+            $auth->get('/audit/{id:[0-9]+}', [AuditController::class, 'show'])->add($auditView);
 
             // Notificaciones propias (cualquier sesión)
             $auth->get('/notifications', [NotificationController::class, 'index']);

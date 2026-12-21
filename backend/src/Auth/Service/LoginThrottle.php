@@ -38,13 +38,7 @@ final readonly class LoginThrottle
         $now = $this->clock->now();
         $windowStart = $now->modify(sprintf('-%d seconds', self::WINDOW_SECONDS));
 
-        $lastSuccess = $this->pdo->prepare('SELECT MAX(created_at) FROM login_attempts WHERE email = ? AND success = 1');
-        $lastSuccess->execute([$email]);
-        $lastSuccessAt = $lastSuccess->fetchColumn();
-
-        $emailSince = is_string($lastSuccessAt) && $lastSuccessAt > $windowStart->format('Y-m-d H:i:s')
-            ? $lastSuccessAt
-            : $windowStart->format('Y-m-d H:i:s');
+        $emailSince = $this->emailWindowStart($email, $windowStart->format('Y-m-d H:i:s'));
 
         $retryAfter = max(
             $this->retryAfter('email', $email, $emailSince, self::MAX_FAILURES_PER_EMAIL, $now),
@@ -59,9 +53,27 @@ final readonly class LoginThrottle
         }
     }
 
-    public function recordFailure(string $email, string $ip): void
+    /**
+     * Registra el fallo y devuelve los ámbitos que este fallo acaba de bloquear
+     * (el que alcanza el límite), para auditar el bloqueo una sola vez.
+     *
+     * @return list<'email'|'ip'>
+     */
+    public function recordFailure(string $email, string $ip): array
     {
         $this->record($email, $ip, false);
+
+        $now = $this->clock->now();
+        $windowStart = $now->modify(sprintf('-%d seconds', self::WINDOW_SECONDS))->format('Y-m-d H:i:s');
+        $locked = [];
+        if ($this->failuresSince('email', $email, $this->emailWindowStart($email, $windowStart)) === self::MAX_FAILURES_PER_EMAIL) {
+            $locked[] = 'email';
+        }
+        if ($this->failuresSince('ip', $ip, $windowStart) === self::MAX_FAILURES_PER_IP) {
+            $locked[] = 'ip';
+        }
+
+        return $locked;
     }
 
     public function recordSuccess(string $email, string $ip): void
@@ -95,6 +107,27 @@ final readonly class LoginThrottle
         $unlockAt = (new DateTimeImmutable($oldest . ' UTC'))->getTimestamp() + self::WINDOW_SECONDS;
 
         return max(0, $unlockAt - $now->getTimestamp());
+    }
+
+    /** Para el correo, la ventana empieza en el último inicio correcto si es posterior. */
+    private function emailWindowStart(string $email, string $windowStart): string
+    {
+        $lastSuccess = $this->pdo->prepare('SELECT MAX(created_at) FROM login_attempts WHERE email = ? AND success = 1');
+        $lastSuccess->execute([$email]);
+        $lastSuccessAt = $lastSuccess->fetchColumn();
+
+        return is_string($lastSuccessAt) && $lastSuccessAt > $windowStart ? $lastSuccessAt : $windowStart;
+    }
+
+    /**
+     * @param 'email'|'ip' $column
+     */
+    private function failuresSince(string $column, string $value, string $since): int
+    {
+        $statement = $this->pdo->prepare("SELECT COUNT(*) FROM login_attempts WHERE {$column} = ? AND success = 0 AND created_at > ?");
+        $statement->execute([$value, $since]);
+
+        return (int) $statement->fetchColumn();
     }
 
     private function record(string $email, string $ip, bool $success): void

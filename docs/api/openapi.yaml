@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LEVIAIR API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     API REST de LEVIAIR (plataforma ITSM).
 
@@ -39,6 +39,7 @@ info:
       | `assets.repair` | | ✓ | ✓ | ✓ |
       | `assets.manage` | | | ✓ | ✓ |
       | `asset_catalogs.manage` | | | | ✓ |
+      | `audit.view` | | | | ✓ |
 
     ## Visibilidad de los tickets
 
@@ -62,6 +63,14 @@ info:
       solo cambian con sus acciones (`assign`, `return`, `status`), nunca con `PATCH`.
     - Los tickets vinculados que se muestran en un activo respetan la visibilidad de los tickets; el
       solicitante de un ticket solo ve código, tipo, fabricante y modelo de sus activos.
+
+    ## Auditoría
+
+    - Las acciones relevantes quedan en un registro protegido en MySQL: la cuenta de la aplicación
+      no puede modificar ni borrar entradas, y solo el proceso de retención (con su propia cuenta)
+      elimina las que superan `AUDIT_RETENTION_DAYS` (365 días por defecto).
+    - Cada entrada indica su origen (`actorType`): `user`, `system` o `anonymous`.
+    - Solo la administración (`audit.view`) consulta el registro. Las lecturas no se auditan.
 servers:
   - url: http://localhost:8080/api/v1
     description: Desarrollo (Docker)
@@ -89,6 +98,8 @@ tags:
     description: Catálogo de categorías del inventario
   - name: Ubicaciones
     description: Catálogo de ubicaciones del inventario
+  - name: Auditoría
+    description: Registro de auditoría de solo lectura (administración)
 
 security:
   - session: []
@@ -1105,7 +1116,7 @@ paths:
       description: |
         Permiso: `sla.manage`. Ambos tiempos en minutos, entre 1 y 525600 (un año), y la respuesta
         no puede superar a la resolución. Se aplica a los tickets nuevos y a los que cambien de
-        prioridad desde ese momento. Se audita como `sla.updated`.
+        prioridad desde ese momento. Se audita como `sla_policy.updated` sobre la prioridad.
       operationId: updateSlaPolicy
       requestBody:
         required: true
@@ -1745,6 +1756,90 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /audit:
+    get:
+      tags: [Auditoría]
+      summary: Registro de auditoría con filtros y paginación
+      description: |
+        Permiso: `audit.view` (solo administración). Del más reciente al más antiguo.
+
+        - Los filtros son cerrados: `module`, `action`, `entityType` y `actorType` deben estar en
+          `GET /audit/catalog`; `entityId` exige `entityType`; `ip` debe ser una dirección válida;
+          las fechas usan `AAAA-MM-DD` y el intervalo no puede superar 366 días. Si no, `422`.
+        - Los códigos guardados por versiones anteriores (`group.*`, `category.*`, `sla.updated`)
+          se devuelven y se filtran con su código actual.
+        - El listado no incluye los valores ni el navegador: están en el detalle.
+      operationId: listAuditEntries
+      parameters:
+        - { name: module, in: query, schema: { type: string, examples: [auth] } }
+        - { name: action, in: query, schema: { type: string, examples: [auth.login_failed] } }
+        - { name: entityType, in: query, schema: { type: string, examples: [ticket] } }
+        - { name: entityId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: actorId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: actorType, in: query, schema: { $ref: '#/components/schemas/AuditActorType' } }
+        - { name: ip, in: query, schema: { type: string, examples: [203.0.113.9] } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, description: Incluye el día completo., schema: { type: string, format: date } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: perPage, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200':
+          description: Página de entradas.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditEntrySummary' }
+                  meta: { $ref: '#/components/schemas/PageMeta' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+
+  /audit/catalog:
+    get:
+      tags: [Auditoría]
+      summary: Módulos, acciones, tipos de entidad y orígenes
+      description: 'Permiso: `audit.view`. Valores admitidos por los filtros de `GET /audit`.'
+      operationId: getAuditCatalog
+      responses:
+        '200':
+          description: Catálogo de la auditoría.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AuditCatalog' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /audit/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Auditoría]
+      summary: Detalle de una entrada
+      description: |
+        Permiso: `audit.view`. Incluye los valores anteriores y nuevos y el navegador. Los valores
+        de claves sensibles (contraseñas, tokens, secretos, hashes, cookies…) se devuelven como
+        `[oculto]`, aunque el registro no debería contenerlos.
+      operationId: getAuditEntry
+      responses:
+        '200':
+          description: Entrada de auditoría.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AuditEntry' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     session:
@@ -1791,7 +1886,7 @@ components:
 
     Permission:
       type: string
-      enum: [users.view, users.manage, departments.manage, groups.manage, tickets.create, tickets.handle, tickets.view_all, categories.manage, sla.manage]
+      enum: [users.view, users.manage, departments.manage, groups.manage, tickets.create, tickets.handle, tickets.view_all, categories.manage, sla.manage, assets.view, assets.repair, assets.manage, asset_catalogs.manage, audit.view]
 
     NewPassword:
       type: string
@@ -2342,6 +2437,69 @@ components:
             details:
               type: object
               description: 'Datos adicionales: `fields` en validación, `retryAfter` en límite de intentos.'
+
+    AuditActorType:
+      type: string
+      enum: [user, system, anonymous]
+      description: |
+        `user`: persona con sesión. `system`: proceso automático (worker, consola o reglas del sistema).
+        `anonymous`: petición sin sesión (inicios de sesión fallidos, bloqueos, recuperación de contraseña).
+
+    AuditEntrySummary:
+      type: object
+      required: [id, createdAt, action, module, actorType, actor, entity, ip]
+      properties:
+        id: { type: integer }
+        createdAt: { type: string, format: date-time }
+        action: { type: string, examples: [ticket.status_changed] }
+        module: { type: string, examples: [ticket] }
+        actorType: { $ref: '#/components/schemas/AuditActorType' }
+        actor:
+          oneOf:
+            - $ref: '#/components/schemas/Reference'
+            - type: 'null'
+        entity:
+          oneOf:
+            - type: object
+              required: [type, id, label]
+              properties:
+                type: { type: string, examples: [ticket] }
+                id: { type: [integer, 'null'] }
+                label:
+                  type: [string, 'null']
+                  description: Nombre o código actual (p. ej. `INC-000042`); `null` si ya no existe.
+            - type: 'null'
+        ip: { type: [string, 'null'] }
+
+    AuditEntry:
+      allOf:
+        - $ref: '#/components/schemas/AuditEntrySummary'
+        - type: object
+          required: [userAgent, oldValues, newValues, legacyAction]
+          properties:
+            userAgent: { type: [string, 'null'] }
+            oldValues: { type: [object, 'null'], additionalProperties: true }
+            newValues: { type: [object, 'null'], additionalProperties: true }
+            legacyAction:
+              type: [string, 'null']
+              description: Código con el que la guardó una versión anterior, si era distinto del actual.
+
+    AuditCatalog:
+      type: object
+      required: [modules, actions, entityTypes, actorTypes]
+      properties:
+        modules: { type: array, items: { type: string } }
+        actions:
+          type: array
+          items:
+            type: object
+            required: [code, module, entityType]
+            properties:
+              code: { type: string }
+              module: { type: string }
+              entityType: { type: string }
+        entityTypes: { type: array, items: { type: string } }
+        actorTypes: { type: array, items: { $ref: '#/components/schemas/AuditActorType' } }
 
   responses:
     Unauthenticated:

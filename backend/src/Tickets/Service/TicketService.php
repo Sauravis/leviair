@@ -504,10 +504,11 @@ final readonly class TicketService
                 'updated_at' => $at,
             ]);
             $this->tickets->addHistory($id, null, 'status', $ticket->status->value, $target->value, $at);
-            $this->audit->record(null, 'ticket.status_changed', 'ticket', $id, $client, ['status' => $ticket->status->value], [
+            $this->audit->system('ticket.status_changed', 'ticket', $id, ['status' => $ticket->status->value], [
                 'status' => $target->value,
                 'reason' => 'requester_reply',
-            ]);
+                'triggeredBy' => $actor->id(),
+            ], $client);
             $this->notifier->requesterReplied($ticket, $actor->id(), $body, true);
         });
 
