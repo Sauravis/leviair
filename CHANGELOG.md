@@ -2,7 +2,7 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El proyecto sigue [SemVer](https://semver.org/lang/es/).
 
-## [0.6.0] - Sin publicar · Fase 5 (Auditoría y trazabilidad)
+## [0.6.0] - 2026-12-21 · Fase 5 (Auditoría y trazabilidad)
 
 ### Añadido
 - **Visor de auditoría** (`/auditoria`) para la administración: filtros por módulo, acción, origen, entidad, autor, IP y fechas en la URL, paginación y detalle con los valores anteriores y nuevos, la IP y el navegador. Enlaces «Ver auditoría» en las fichas de usuarios, tickets y activos.

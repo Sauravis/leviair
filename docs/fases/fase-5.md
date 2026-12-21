@@ -1,7 +1,7 @@
 # Fase 5 · Auditoría y trazabilidad
 
 - **Versión:** 0.6.0
-- **Estado:** en revisión (PR abierta hacia `main`, sin integrar ni etiquetar).
+- **Estado:** completada. [PR #8](https://github.com/Sauravis/leviair/pull/8) integrada en `main` y etiqueta `v0.6.0`.
 - **Decisiones:** [ADR 0009](../adr/0009-auditoria-protegida.md).
 
 ## Alcance
