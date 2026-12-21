@@ -120,7 +120,7 @@ export function CategoriesPage() {
   const loading = categories.isPending || groups.isPending;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="max-w-4xl space-y-6">
       <PageHeader title={es.categories.title} subtitle={es.categories.subtitle} />
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       {(categories.isError || groups.isError) && <Alert tone="error">{es.common.loadError}</Alert>}

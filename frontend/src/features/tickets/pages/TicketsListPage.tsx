@@ -1,7 +1,9 @@
 import { useDeferredValue } from 'react';
 import { Link, useSearchParams } from 'react-router';
 
+import { FilterPanel } from '@/components/ui/FilterPanel';
 import { Pagination } from '@/components/ui/Pagination';
+import { ScrollFade } from '@/components/ui/ScrollFade';
 import { SelectField, TextField } from '@/components/ui/fields';
 import { Alert, PageHeader, Spinner } from '@/components/ui/layout';
 import { useAuth } from '@/features/auth/api';
@@ -61,6 +63,9 @@ export function TicketsListPage() {
   const deferredFilters = useDeferredValue(filters);
   const { data, isPending, isError, refetch } = useTickets(deferredFilters, can(Permission.TicketsViewAll));
   const queues = useTicketQueues(isStaff);
+  // Filtros del panel plegable distintos de los por defecto (la búsqueda está siempre a la vista).
+  const defaults = readFilters(new URLSearchParams(), isStaff);
+  const activeFilters = (['status', 'priority', 'type', 'sort'] as const).filter((key) => filters[key] !== defaults[key]).length;
 
   const update = (changes: Partial<TicketFilters>) => {
     setParams(
@@ -95,7 +100,7 @@ export function TicketsListPage() {
       />
 
       {isStaff && (
-        <nav aria-label={es.tickets.viewsLabel} className="relative -mx-1 flex gap-1 overflow-x-auto pb-1">
+        <ScrollFade label={es.tickets.viewsLabel} className="-mx-1 flex gap-1 pb-1">
           {VIEWS.map((item) => {
             const active = filters.view === item.value;
             const count = item.count && queues.data ? queues.data[item.count] : null;
@@ -129,19 +134,24 @@ export function TicketsListPage() {
               </button>
             );
           })}
-        </nav>
+        </ScrollFade>
       )}
 
-      <div className={`grid gap-4 sm:grid-cols-2 ${isStaff ? 'lg:grid-cols-3 xl:grid-cols-5' : 'lg:grid-cols-4'}`}>
-        <TextField
-          label={es.common.search}
-          type="search"
-          placeholder={es.tickets.searchPlaceholder}
-          value={filters.search}
-          onChange={(event) => {
-            update({ search: event.target.value });
-          }}
-        />
+      <FilterPanel
+        gridClassName={`sm:grid-cols-2 ${isStaff ? 'lg:grid-cols-3 xl:grid-cols-5' : 'lg:grid-cols-4'}`}
+        activeCount={activeFilters}
+        primary={
+          <TextField
+            label={es.common.search}
+            type="search"
+            placeholder={es.tickets.searchPlaceholder}
+            value={filters.search}
+            onChange={(event) => {
+              update({ search: event.target.value });
+            }}
+          />
+        }
+      >
         <SelectField
           label={es.tickets.status}
           value={filters.status}
@@ -197,7 +207,7 @@ export function TicketsListPage() {
             <option value="due">{es.tickets.sorts.due}</option>
           </SelectField>
         )}
-      </div>
+      </FilterPanel>
 
       {isPending && <Spinner label={es.common.loading} />}
       {isError && (

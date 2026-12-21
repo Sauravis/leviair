@@ -1,6 +1,7 @@
 import { useDeferredValue } from 'react';
 import { Link, useSearchParams } from 'react-router';
 
+import { FilterPanel } from '@/components/ui/FilterPanel';
 import { Pagination } from '@/components/ui/Pagination';
 import { SelectField, TextField } from '@/components/ui/fields';
 import { Alert, PageHeader, Spinner } from '@/components/ui/layout';
@@ -53,6 +54,8 @@ export function AssetsListPage() {
   const deferredFilters = useDeferredValue(filters);
   const { data, isPending, isError, refetch } = useAssets(deferredFilters);
   const catalog = useAssetCatalog();
+  // Filtros del panel plegable aplicados (la búsqueda está siempre a la vista).
+  const activeFilters = (['status', 'type', 'categoryId', 'locationId', 'assigneeId', 'sort'] as const).filter((key) => filters[key] !== '').length;
 
   const update = (changes: Partial<AssetFilters>) => {
     setParams(
@@ -86,16 +89,21 @@ export function AssetsListPage() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        <TextField
-          label={es.common.search}
-          type="search"
-          placeholder={es.assets.searchPlaceholder}
-          value={filters.search}
-          onChange={(event) => {
-            update({ search: event.target.value });
-          }}
-        />
+      <FilterPanel
+        gridClassName="sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
+        activeCount={activeFilters}
+        primary={
+          <TextField
+            label={es.common.search}
+            type="search"
+            placeholder={es.assets.searchPlaceholder}
+            value={filters.search}
+            onChange={(event) => {
+              update({ search: event.target.value });
+            }}
+          />
+        }
+      >
         <SelectField
           label={es.assets.status}
           value={filters.status}
@@ -164,7 +172,7 @@ export function AssetsListPage() {
           <option value="updated">{es.assets.sorts.updated}</option>
           <option value="warranty">{es.assets.sorts.warranty}</option>
         </SelectField>
-      </div>
+      </FilterPanel>
 
       {isPending && <Spinner label={es.common.loading} />}
       {isError && (

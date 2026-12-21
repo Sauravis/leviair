@@ -279,10 +279,17 @@ describe('Ficha del ticket', () => {
     const user = userEvent.setup();
     renderApp('/tickets/42');
 
-    await user.click(await screen.findByRole('button', { name: 'Asignármelo' }));
+    // «Asignármelo» aparece en el panel de acciones (primero, sobre la ficha) y junto al responsable.
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Asignármelo' })).toHaveLength(2);
+    });
+    expect(screen.queryByText('No hay acciones disponibles en este estado.')).not.toBeInTheDocument();
+    const [fromActions] = screen.getAllByRole('button', { name: 'Asignármelo' });
+    if (fromActions) await user.click(fromActions);
     await waitFor(() => {
       expect(patches).toEqual([{ assigneeId: 1 }]);
     });
+    expect(await screen.findByText('Te has asignado el ticket.')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Empezar a trabajar' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Asignármelo' })).not.toBeInTheDocument();
 
@@ -319,7 +326,7 @@ describe('Ficha del ticket', () => {
     expect(within(activity).getByRole('article', { name: 'Comentario' })).toHaveTextContent('¿Puedes reiniciarla?');
   });
 
-  it('sube un adjunto y rechaza en el navegador los que superan 10 MB', async () => {
+  it('sube un adjunto y rechaza en el navegador los que superan 10 MB o no tienen un tipo admitido', async () => {
     mockSession('user');
     serveTicket(makeTicket());
     const uploads: string[] = [];
@@ -348,6 +355,13 @@ describe('Ficha del ticket', () => {
     expect(await screen.findByText('El archivo supera el tamaño máximo de 10 MB.')).toBeInTheDocument();
     expect(uploads).toEqual([]);
 
+    expect(input).toHaveAttribute('accept', expect.stringContaining('.pdf') as string);
+    expect(input.getAttribute('accept')).not.toContain('.exe');
+    fireEvent.change(input, { target: { files: [new File(['MZ'], 'programa.exe')] } });
+    expect(await screen.findByText(/^Tipo de archivo no permitido/)).toBeInTheDocument();
+    fireEvent.change(input, { target: { files: [new File(['x'], 'sin-extension')] } });
+    expect(uploads).toEqual([]);
+
     fireEvent.change(input, { target: { files: [new File(['png'], 'captura.png', { type: 'image/png' })] } });
 
     const link = await screen.findByRole('link', { name: 'captura.png' });
@@ -363,7 +377,11 @@ describe('Ficha del ticket', () => {
     );
     renderApp('/tickets/99');
 
-    expect(await screen.findByText('El ticket no existe o no tienes acceso a él.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Ticket no disponible' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ir a los tickets' })).toHaveAttribute('href', '/tickets');
+    await waitFor(() => {
+      expect(document.title).toBe('Ticket no disponible · LEVIAIR');
+    });
   });
 });
 

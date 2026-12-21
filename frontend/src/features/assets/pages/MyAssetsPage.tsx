@@ -14,7 +14,7 @@ export function MyAssetsPage() {
   const { data, isPending, isError } = useMyAssets();
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="max-w-4xl space-y-6">
       <PageHeader
         title={es.assets.mine.title}
         subtitle={es.assets.mine.subtitle}

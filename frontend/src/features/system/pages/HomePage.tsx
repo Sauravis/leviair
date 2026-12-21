@@ -11,7 +11,7 @@ export function HomePage() {
   const shortcuts = visibleNavItems(can).filter((item) => item.to !== '/');
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">
           {es.home.greeting(user?.name ?? '')}

@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import { Alert, Card, Spinner } from '@/components/ui/layout';
 import { es } from '@/i18n/es';
 import { formatDateTime } from '@/lib/forms';
+import { useDocumentTitle } from '@/lib/useDocumentTitle';
 
 import { auditLabel, useAuditEntry, type AuditValues } from '../api';
 import { ActorCell, EntityCell } from './AuditLogPage';
@@ -14,6 +15,7 @@ export function AuditEntryPage() {
   // Volver conserva los filtros con los que se llegó desde el listado.
   const from = (useLocation().state as { from?: string } | null)?.from ?? '/auditoria';
   const { data: entry, isPending, error } = useAuditEntry(id);
+  useDocumentTitle(entry ? auditLabel.action(entry.action) : es.nav.audit);
 
   const back = (
     <Link to={from} className="text-sm font-medium text-blue-700 hover:underline">
@@ -42,7 +44,8 @@ export function AuditEntryPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          <Card title={es.audit.changes} description={es.audit.redactedHint}>
+          {/* El aviso de claves ocultas solo tiene sentido si la entrada guarda valores. */}
+          <Card title={es.audit.changes} description={hasValues(entry.oldValues, entry.newValues) ? es.audit.redactedHint : undefined}>
             <ValuesTable oldValues={entry.oldValues} newValues={entry.newValues} />
           </Card>
         </div>
@@ -82,6 +85,10 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
       <dd className="mt-0.5 text-slate-800">{children}</dd>
     </div>
   );
+}
+
+function hasValues(oldValues: AuditValues, newValues: AuditValues): boolean {
+  return Object.keys(oldValues ?? {}).length + Object.keys(newValues ?? {}).length > 0;
 }
 
 function show(value: unknown): string {

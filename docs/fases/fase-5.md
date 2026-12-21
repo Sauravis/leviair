@@ -43,7 +43,7 @@
 
 Cada entrada guarda la fecha, el origen, el autor (si lo hay), la entidad, la IP, el navegador y los valores anteriores y nuevos. **Nunca** guarda contraseñas, hashes, tokens ni el correo escrito en un inicio de sesión fallido.
 
-Las acciones del worker y de la consola llevan la IP `127.0.0.1` y el agente `leviair-console`. La reactivación por respuesta del solicitante es del sistema, pero conserva la IP y el navegador de la petición, y guarda quién la provocó (`triggeredBy`).
+Las acciones del worker y de la consola se guardan sin IP (no corresponden a ninguna petición) y con el agente `leviair-console`; hasta la versión 0.6.0 llevaban `127.0.0.1`. La reactivación por respuesta del solicitante es del sistema, pero conserva la IP y el navegador de la petición, y guarda quién la provocó (`triggeredBy`).
 
 ## API
 

@@ -11,9 +11,10 @@ interface PaginationProps {
 
 export function Pagination({ page, totalPages, total, onChange }: PaginationProps) {
   return (
-    <nav aria-label="Paginación" className="flex items-center justify-between gap-4 text-sm text-slate-600">
-      <span>{es.common.results(total)}</span>
-      <div className="flex items-center gap-2">
+    <nav aria-label="Paginación" className="flex flex-col gap-3 text-sm text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+      <span className="whitespace-nowrap">{es.common.results(total)}</span>
+      {/* En móvil, los botones ocupan la fila entera con la página en el centro. */}
+      <div className="flex items-center justify-between gap-2 sm:justify-end">
         <Button
           variant="secondary"
           disabled={page <= 1}
@@ -23,7 +24,9 @@ export function Pagination({ page, totalPages, total, onChange }: PaginationProp
         >
           {es.common.previous}
         </Button>
-        <span aria-live="polite">{es.common.page(page, totalPages)}</span>
+        <span aria-live="polite" className="whitespace-nowrap">
+          {es.common.page(page, totalPages)}
+        </span>
         <Button
           variant="secondary"
           disabled={page >= totalPages}

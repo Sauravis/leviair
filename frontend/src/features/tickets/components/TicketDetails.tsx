@@ -3,12 +3,12 @@ import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { SelectField } from '@/components/ui/fields';
 import { Card } from '@/components/ui/layout';
-import { useAuth } from '@/features/auth/api';
 import { es } from '@/i18n/es';
 import { formatDateTime } from '@/lib/forms';
 
 import { LEVELS, TICKET_TYPES, ticketsApi, useAssignees, useTicketCatalog, type Level, type Reference, type Ticket, type TicketChanges } from '../api';
 import { PriorityBadge } from './badges';
+import { useSelfAssign } from './useSelfAssign';
 import { useTicketAction, type Feedback } from './useTicketAction';
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -63,7 +63,6 @@ function ReadOnlyClassification({ ticket }: { ticket: Ticket }) {
  * valida de nuevo permisos y valores (p. ej. que el responsable sea del grupo).
  */
 function ClassificationFields({ ticket, onFeedback }: { ticket: Ticket; onFeedback: (feedback: Feedback) => void }) {
-  const { user } = useAuth();
   const catalog = useTicketCatalog();
   const assignees = useAssignees(ticket.group?.id ?? null, true);
   const { run, busy } = useTicketAction(ticket.id, onFeedback);
@@ -73,7 +72,7 @@ function ClassificationFields({ ticket, onFeedback }: { ticket: Ticket; onFeedba
   };
 
   const assigneeOptions = withCurrent(assignees.data ?? [], ticket.assignee);
-  const canSelfAssign = user !== null && ticket.assignee?.id !== user.id && (assignees.data ?? []).some((person) => person.id === user.id);
+  const { canSelfAssign, userId } = useSelfAssign(ticket);
 
   return (
     <div className="space-y-4">
@@ -182,13 +181,13 @@ function ClassificationFields({ ticket, onFeedback }: { ticket: Ticket; onFeedba
             </option>
           ))}
         </SelectField>
-        {canSelfAssign && (
+        {canSelfAssign && userId !== null && (
           <Button
             variant="ghost"
             className="mt-1 -ml-3"
             disabled={busy}
             onClick={() => {
-              save({ assigneeId: user.id });
+              save({ assigneeId: userId });
             }}
           >
             {es.tickets.assignToMe}

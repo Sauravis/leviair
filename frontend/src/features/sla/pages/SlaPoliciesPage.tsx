@@ -23,7 +23,7 @@ export function SlaPoliciesPage() {
   const [message, setMessage] = useState<Message>(null);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="max-w-4xl space-y-6">
       <PageHeader title={es.sla.title} subtitle={es.sla.subtitle} />
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       {isPending && <Spinner label={es.common.loading} />}

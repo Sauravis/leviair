@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router';
 
 import { ApiError } from '@/api/client';
 import { Button } from '@/components/ui/Button';
+import { FilterPanel } from '@/components/ui/FilterPanel';
 import { Pagination } from '@/components/ui/Pagination';
 import { SelectField, TextField } from '@/components/ui/fields';
 import { Alert, PageHeader, Spinner } from '@/components/ui/layout';
@@ -52,7 +53,8 @@ export function AuditLogPage() {
   const { data, isPending, error, refetch } = useAuditEntries(deferredFilters);
   const catalog = useAuditCatalog();
   const fieldErrors = error instanceof ApiError && error.status === 422 ? error.fieldErrors : {};
-  const hasFilters = Object.entries(filters).some(([key, value]) => key !== 'page' && value !== '');
+  const activeFilters = Object.entries(filters).filter(([key, value]) => key !== 'page' && value !== '').length;
+  const hasFilters = activeFilters > 0;
 
   // El actualizador de setParams recibe los parámetros del último render, no encola como
   // setState: varios cambios seguidos antes de volver a renderizar perderían los primeros.
@@ -89,7 +91,7 @@ export function AuditLogPage() {
     <div className="space-y-6">
       <PageHeader title={es.audit.title} subtitle={es.audit.subtitle} />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <FilterPanel gridClassName="sm:grid-cols-2 lg:grid-cols-4" activeCount={activeFilters}>
         <SelectField
           label={es.audit.module}
           value={filters.module}
@@ -208,7 +210,7 @@ export function AuditLogPage() {
             </Button>
           </div>
         )}
-      </div>
+      </FilterPanel>
 
       {isPending && <Spinner label={es.common.loading} />}
       {error && (

@@ -13,7 +13,7 @@ export function AssetCreatePage() {
   const queryClient = useQueryClient();
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-6">
       <PageHeader title={es.assets.newTitle} subtitle={es.assets.newSubtitle} />
       {catalog.isError && <Alert tone="error">{es.common.loadError}</Alert>}
       {catalog.isPending && <Spinner label={es.common.loading} />}

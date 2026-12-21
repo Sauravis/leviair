@@ -5,7 +5,7 @@ import { Card } from '@/components/ui/layout';
 import { es } from '@/i18n/es';
 import { formatDateTime } from '@/lib/forms';
 
-import { MAX_ATTACHMENT_BYTES, ticketsApi, type Ticket } from '../api';
+import { ATTACHMENT_EXTENSIONS, attachmentProblem, ticketsApi, type Ticket } from '../api';
 import { useTicketAction, type Feedback } from './useTicketAction';
 
 function formatSize(bytes: number): string {
@@ -20,8 +20,10 @@ export function TicketAttachments({ ticket, onFeedback }: { ticket: Ticket; onFe
 
   const upload = (file: File | undefined) => {
     if (!file) return;
-    if (file.size > MAX_ATTACHMENT_BYTES) {
-      onFeedback({ tone: 'error', text: es.tickets.fileTooLarge });
+    const problem = attachmentProblem(file);
+    if (problem !== null) {
+      onFeedback({ tone: 'error', text: problem === 'size' ? es.tickets.fileTooLarge : es.tickets.fileTypeNotAllowed });
+      if (input.current) input.current.value = '';
       return;
     }
     void run(() => ticketsApi.upload(ticket.id, file), es.tickets.uploaded).finally(() => {
@@ -57,6 +59,7 @@ export function TicketAttachments({ ticket, onFeedback }: { ticket: Ticket; onFe
           <input
             ref={input}
             type="file"
+            accept={ATTACHMENT_EXTENSIONS.map((extension) => '.' + extension).join(',')}
             className="sr-only"
             id={`attachment-${ticket.id}`}
             aria-label={es.tickets.attach}

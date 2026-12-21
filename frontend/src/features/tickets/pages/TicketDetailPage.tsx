@@ -4,9 +4,10 @@ import { Link, useLocation, useParams } from 'react-router';
 import { ApiError } from '@/api/client';
 import { Button } from '@/components/ui/Button';
 import { TextareaField, TextField } from '@/components/ui/fields';
-import { Alert, Card, Spinner } from '@/components/ui/layout';
+import { Alert, Card, Spinner, StatusMessage } from '@/components/ui/layout';
 import { AuditTrailLink } from '@/features/audit/components/AuditTrailLink';
 import { es } from '@/i18n/es';
+import { useDocumentTitle } from '@/lib/useDocumentTitle';
 
 import { ticketsApi, useTicket, type Ticket } from '../api';
 import { PriorityBadge, TicketStatusBadge } from '../components/badges';
@@ -24,6 +25,7 @@ export function TicketDetailPage() {
   const flash = (location.state as { flash?: string } | null)?.flash ?? null;
   const [feedback, setFeedback] = useState<Feedback>(flash ? { tone: 'success', text: flash } : null);
   const { data: ticket, isPending, error } = useTicket(id);
+  useDocumentTitle(ticket ? `${ticket.code} · ${ticket.title}` : error ? es.tickets.notFoundTitle : null);
 
   const back = (
     <Link to="/tickets" className="text-sm font-medium text-blue-700 hover:underline">
@@ -33,10 +35,20 @@ export function TicketDetailPage() {
 
   if (isPending) return <Spinner label={es.common.loading} />;
   if (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return (
+        <StatusMessage
+          code="404"
+          title={es.tickets.notFoundTitle}
+          description={es.tickets.notFoundDescription}
+          action={{ to: '/tickets', label: es.tickets.backToList }}
+        />
+      );
+    }
     return (
       <div className="space-y-4">
         {back}
-        <Alert tone="error">{error instanceof ApiError && error.status === 404 ? es.tickets.notFound : es.common.loadError}</Alert>
+        <Alert tone="error">{es.common.loadError}</Alert>
       </div>
     );
   }
@@ -59,14 +71,17 @@ export function TicketDetailPage() {
 
       {feedback && <Alert tone={feedback.tone}>{feedback.text}</Alert>}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+      {/* En móvil las acciones van justo bajo la cabecera; en escritorio, arriba de la columna lateral. */}
+      <div className="grid gap-6 lg:grid-cols-3 lg:grid-rows-[auto_1fr] lg:items-start">
+        <div className="lg:col-start-3 lg:row-start-1">
+          <TicketStatusActions ticket={ticket} onFeedback={setFeedback} />
+        </div>
+        <div className="space-y-6 lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-1">
           <TicketContent ticket={ticket} onFeedback={setFeedback} />
           <TicketAttachments ticket={ticket} onFeedback={setFeedback} />
           <TicketActivity ticket={ticket} onFeedback={setFeedback} />
         </div>
-        <aside className="space-y-6">
-          <TicketStatusActions ticket={ticket} onFeedback={setFeedback} />
+        <aside className="space-y-6 lg:col-start-3 lg:row-start-2">
           {ticket.sla && <TicketSlaPanel sla={ticket.sla} />}
           <TicketDetails ticket={ticket} onFeedback={setFeedback} />
           {(ticket.assets.length > 0 || ticket.allowed.linkAssets) && <TicketAssets ticket={ticket} onFeedback={setFeedback} />}
