@@ -96,11 +96,13 @@ Todos los puertos se publican solo en `127.0.0.1`.
 
 `app:demo-reset --force` **borra** usuarios, departamentos, grupos, tickets (con sus archivos adjuntos), categorías, activos, ubicaciones, notificaciones, la cola de trabajos, intentos de inicio de sesión, tokens de recuperación y auditoría, y carga datos de ejemplo:
 
-- las cuatro cuentas;
-- categorías con su grupo por defecto;
-- el grupo «Redes y Comunicaciones» con reparto automático;
-- 4 tickets en distintos estados, uno con el SLA en riesgo y otro incumplido;
-- un inventario de 8 activos en 4 ubicaciones: el portátil `POR-0001` y el monitor `MON-0001` de Ulises (usuario), el portátil `POR-0002` que pasó de Sergio a Teresa, la impresora `IMP-0001` en reparación y vinculada al ticket de la impresora, equipos disponibles en el almacén y un portátil retirado (`POR-0003`). El ticket del portátil se abrió indicando `POR-0001`.
+- unas seis semanas de actividad simulada, que acaban en el momento de ejecutar el comando. Todo pasa por los mismos casos de uso que la API con un reloj simulado (`Leviair\Console\Demo\DemoDataLoader`), así que historial, comentarios, SLA, notificaciones y auditoría tienen fechas coherentes. Cada media hora simulada se ejecutan la vigilancia del SLA y el cierre automático, como en el worker;
+- 13 cuentas en 5 departamentos: las cuatro de la tabla, dos técnicos más (Nicolás, de N2, y Lucía, de N1, que se incorpora a mitad del periodo) y siete usuarios finales, una de ellas desactivada al terminar su contrato. Sus correos son `nombre.apellido@leviair.local` y comparten la contraseña;
+- categorías con su grupo por defecto y el grupo «Redes y Comunicaciones» con reparto automático (solo Sergio y Teresa);
+- 39 tickets en días laborables: resueltos y cerrados por el solicitante o automáticamente, escalados a N2, a la espera del solicitante, reabiertos y, en la foto actual, colas sin asignar, trabajo en curso, la impresora con el SLA en riesgo y el acceso a «Cierre contable» con el SLA incumplido;
+- un inventario de 25 activos en 6 ubicaciones con entregas, devoluciones y cambios de estado: el portátil `POR-0001` y el monitor `MON-0001` de Ulises (usuario), el portátil `POR-0002` que pasó de Sergio a Teresa, la impresora `IMP-0001` en reparación y vinculada al ticket de la impresora, equipos disponibles en el almacén y un portátil retirado (`POR-0003`). El ticket del portátil se abrió indicando `POR-0001`.
+
+Las notificaciones de hace más de dos días quedan leídas y se descartan los correos de hace más de doce horas: el worker solo envía los de la última jornada.
 
 Se niega a ejecutarse con `APP_ENV=production`.
 
