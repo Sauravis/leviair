@@ -51,6 +51,10 @@ test('un administrador da de alta un técnico que después puede iniciar sesión
   const newcomer = await context.newPage();
   await login(newcomer, email, password);
   await expect(newcomer.getByText('Has iniciado sesión como Técnico.')).toBeVisible();
+  // El inicio carga su resumen en paralelo. Se espera a que termine: una de esas peticiones,
+  // atendida justo después de la desactivación, cerraría la sesión antes de la comprobación de abajo.
+  await expect(newcomer.getByText('No tienes tickets asignados abiertos.')).toBeVisible();
+  await newcomer.waitForLoadState('networkidle');
 
   // Si el administrador la desactiva, su sesión deja de ser válida.
   await page.getByLabel('Cuenta activa').uncheck();
