@@ -6,6 +6,7 @@ namespace Leviair\Tests\Api\Auth;
 
 use Leviair\Auth\Service\LoginThrottle;
 use Leviair\Tests\Support\ApiTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
 
 final class LoginTest extends ApiTestCase
@@ -92,19 +93,87 @@ final class LoginTest extends ApiTestCase
         $this->assertError($response, 403, 'cross_origin_forbidden');
     }
 
+    /**
+     * La URL completa reproduce la petición real: slim/psr7 reescribe entonces la cabecera Host con el
+     * host de la URI sin el puerto, que es lo que rompía el inicio de sesión en http://localhost:8080.
+     */
     #[Test]
-    public function acepta_peticiones_del_mismo_origen(): void
+    #[DataProvider('mismoOrigen')]
+    public function acepta_peticiones_del_mismo_origen(string $url, string $origin): void
     {
         $id = $this->createUser();
 
-        $response = $this->request(
-            'POST',
-            '/api/v1/auth/login',
-            ['email' => $this->emailOf($id), 'password' => self::PASSWORD],
-            ['Origin' => 'http://localhost:8080', 'Host' => 'localhost:8080'],
-        );
+        $response = $this->request('POST', $url, ['email' => $this->emailOf($id), 'password' => self::PASSWORD], ['Origin' => $origin]);
 
         self::assertSame(200, $response->getStatusCode());
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function mismoOrigen(): iterable
+    {
+        yield 'puerto explícito' => ['http://localhost:8080/api/v1/auth/login', 'http://localhost:8080'];
+        yield 'mayúsculas en el origen' => ['http://localhost:8080/api/v1/auth/login', 'HTTP://LocalHost:8080'];
+        yield 'http con el puerto por defecto implícito' => ['http://localhost/api/v1/auth/login', 'http://localhost'];
+        yield 'http con el puerto por defecto explícito' => ['http://localhost/api/v1/auth/login', 'http://localhost:80'];
+        yield 'https con el puerto por defecto implícito' => ['https://leviair.example/api/v1/auth/login', 'https://leviair.example'];
+        yield 'https con el puerto por defecto explícito' => ['https://leviair.example/api/v1/auth/login', 'https://leviair.example:443'];
+    }
+
+    #[Test]
+    #[DataProvider('otroOrigen')]
+    public function rechaza_origenes_distintos_o_mal_formados(string $url, string $origin): void
+    {
+        $id = $this->createUser();
+
+        $response = $this->request('POST', $url, ['email' => $this->emailOf($id), 'password' => self::PASSWORD], ['Origin' => $origin]);
+
+        $this->assertError($response, 403, 'cross_origin_forbidden');
+        self::assertCount(0, $this->auditEntries('auth.login'));
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function otroOrigen(): iterable
+    {
+        $url = 'http://localhost:8080/api/v1/auth/login';
+
+        yield 'otro puerto' => [$url, 'http://localhost:8081'];
+        yield 'sin puerto (sería el 80)' => [$url, 'http://localhost'];
+        yield 'otro esquema' => [$url, 'https://localhost:8080'];
+        yield 'otro host' => [$url, 'http://127.0.0.1:8080'];
+        yield 'subdominio' => [$url, 'http://evil.localhost:8080'];
+        yield 'http frente al 443 de https' => ['https://leviair.example/api/v1/auth/login', 'http://leviair.example:443'];
+        yield 'https frente al 80 de http' => ['http://localhost/api/v1/auth/login', 'https://localhost:80'];
+        yield 'origen opaco' => [$url, 'null'];
+        yield 'sin esquema' => [$url, 'localhost:8080'];
+        yield 'esquema no web' => [$url, 'ftp://localhost:8080'];
+        yield 'con ruta' => [$url, 'http://localhost:8080/ruta'];
+        yield 'con barra final' => [$url, 'http://localhost:8080/'];
+        yield 'con credenciales' => [$url, 'http://usuario@localhost:8080'];
+        yield 'con consulta' => [$url, 'http://localhost:8080?x=1'];
+        yield 'sin host' => [$url, 'http://'];
+        yield 'puerto no numérico' => [$url, 'http://localhost:abc'];
+        yield 'dos orígenes' => [$url, 'http://localhost:8080, http://localhost:8080'];
+    }
+
+    #[Test]
+    public function sin_origin_no_se_aplica_la_comprobacion_pero_se_sigue_exigiendo_json(): void
+    {
+        $response = $this->request('POST', 'http://localhost:8080/api/v1/auth/login', null, ['Content-Type' => 'text/plain']);
+
+        $this->assertError($response, 415, 'unsupported_media_type');
+    }
+
+    #[Test]
+    public function el_origen_se_comprueba_antes_que_el_tipo_de_contenido(): void
+    {
+        $response = $this->request(
+            'POST',
+            'http://localhost:8080/api/v1/auth/login',
+            null,
+            ['Content-Type' => 'text/plain', 'Origin' => 'http://localhost'],
+        );
+
+        $this->assertError($response, 403, 'cross_origin_forbidden');
     }
 
     #[Test]
