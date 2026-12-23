@@ -7,6 +7,7 @@ import { useAuth } from '@/features/auth/api';
 import { es } from '@/i18n/es';
 
 import { ticketsApi, type Ticket, type TicketStatus } from '../api';
+import { useSelfAssign } from './useSelfAssign';
 import { useTicketAction, type Feedback } from './useTicketAction';
 
 /** Estados a los que se llega explicando el motivo (el backend exige el comentario). */
@@ -17,6 +18,7 @@ export function TicketStatusActions({ ticket, onFeedback }: { ticket: Ticket; on
   const { run, busy } = useTicketAction(ticket.id, onFeedback);
   const [target, setTarget] = useState<TicketStatus | null>(null);
   const [comment, setComment] = useState('');
+  const { canSelfAssign, userId } = useSelfAssign(ticket);
 
   const apply = (status: TicketStatus, text?: string) => {
     void run(() => ticketsApi.changeStatus(ticket.id, status, text), es.tickets.statusChanged).then((ok) => {
@@ -34,7 +36,7 @@ export function TicketStatusActions({ ticket, onFeedback }: { ticket: Ticket; on
       {ticket.status === 'closed' && <p className="text-sm text-slate-600">{es.tickets.closedNotice}</p>}
       {ticket.status === 'resolved' && isRequester && <p className="mb-3 text-sm text-slate-700">{es.tickets.resolvedNotice}</p>}
 
-      {ticket.allowed.statuses.length === 0 && ticket.status !== 'closed' && (
+      {ticket.allowed.statuses.length === 0 && !canSelfAssign && ticket.status !== 'closed' && (
         <p className="text-sm text-slate-600">{es.tickets.noActions}</p>
       )}
 
@@ -72,6 +74,17 @@ export function TicketStatusActions({ ticket, onFeedback }: { ticket: Ticket; on
         </form>
       ) : (
         <div className="flex flex-wrap gap-2">
+          {canSelfAssign && userId !== null && (
+            <Button
+              variant={ticket.allowed.statuses.length === 0 ? 'primary' : 'secondary'}
+              disabled={busy}
+              onClick={() => {
+                void run(() => ticketsApi.update(ticket.id, { assigneeId: userId }), es.tickets.assignedToMe);
+              }}
+            >
+              {es.tickets.assignToMe}
+            </Button>
+          )}
           {ticket.allowed.statuses.map((status) => (
             <Button
               key={status}

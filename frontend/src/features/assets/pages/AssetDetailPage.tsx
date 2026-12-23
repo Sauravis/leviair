@@ -10,6 +10,7 @@ import { TicketStatusBadge } from '@/features/tickets/components/badges';
 import type { Feedback } from '@/features/tickets/components/useTicketAction';
 import { es } from '@/i18n/es';
 import { formatDateTime } from '@/lib/forms';
+import { useDocumentTitle } from '@/lib/useDocumentTitle';
 
 import { assetsApi, assetsKeys, formatCost, formatDate, useAsset, useAssetCatalog, type Asset, type AssetHistoryEntry } from '../api';
 import { AssetActions } from '../components/AssetActions';
@@ -22,6 +23,7 @@ export function AssetDetailPage() {
   const flash = (location.state as { flash?: string } | null)?.flash ?? null;
   const [feedback, setFeedback] = useState<Feedback>(flash ? { tone: 'success', text: flash } : null);
   const { data: asset, isPending, error } = useAsset(id);
+  useDocumentTitle(asset ? `${asset.code} · ${asset.manufacturer} ${asset.model}` : null);
 
   const back = (
     <Link to="/activos" className="text-sm font-medium text-blue-700 hover:underline">

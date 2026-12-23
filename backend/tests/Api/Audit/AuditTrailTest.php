@@ -182,6 +182,8 @@ final class AuditTrailTest extends AssetApiTestCase
         $closed = $this->auditEntries('ticket.auto_closed');
         self::assertCount(1, $closed);
         self::assertSame([null, 'system', 'leviair-console'], [$closed[0]['user_id'], $closed[0]['actor_type'], $closed[0]['user_agent']]);
+        // El worker no hace peticiones: su acción no se atribuye a ninguna IP.
+        self::assertNull($closed[0]['ip']);
     }
 
     /** Todo el registro en un texto, para buscar datos que no deben aparecer. */

@@ -84,6 +84,7 @@ return static function (App $app): void {
             $auth->post('/tickets', [TicketController::class, 'store'])->add($tickets);
             $auth->get('/tickets/catalog', [TicketController::class, 'catalog'])->add($tickets);
             $auth->get('/tickets/queues', [TicketController::class, 'queues'])->add($handlers);
+            $auth->get('/tickets/workload', [TicketController::class, 'workload'])->add(new RequirePermission(Permission::TICKETS_VIEW_ALL));
             $auth->get('/tickets/assignees', [TicketController::class, 'assignees'])->add($handlers);
             $auth->get('/tickets/requesters', [TicketController::class, 'requesters'])->add($handlers);
             $auth->get('/tickets/{id:[0-9]+}', [TicketController::class, 'show'])->add($tickets);

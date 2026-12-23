@@ -49,7 +49,7 @@ export function AccountPage() {
   if (!user) return null;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="max-w-2xl space-y-6">
       <PageHeader title={es.account.title} />
 
       <Card title={es.account.profile}>

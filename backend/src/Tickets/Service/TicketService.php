@@ -105,6 +105,28 @@ final readonly class TicketService
     }
 
     /**
+     * Carga de trabajo de la supervisión: tickets abiertos por responsable y los que
+     * no tienen ninguno. La ruta exige ver todos los tickets.
+     *
+     * @return array{unassigned: array{open: int, pending: int, breached: int}, assignees: list<array{user: array{id: int, name: string}, open: int, pending: int, breached: int}>}
+     */
+    public function workload(TicketActor $actor): array
+    {
+        $unassigned = ['open' => 0, 'pending' => 0, 'breached' => 0];
+        $assignees = [];
+        foreach ($this->tickets->workload($actor, $this->clock->now()) as $row) {
+            $counts = ['open' => $row['open'], 'pending' => $row['pending'], 'breached' => $row['breached']];
+            if ($row['assigneeId'] === null) {
+                $unassigned = $counts;
+            } else {
+                $assignees[] = ['user' => ['id' => $row['assigneeId'], 'name' => (string) $row['name']], ...$counts];
+            }
+        }
+
+        return ['unassigned' => $unassigned, 'assignees' => $assignees];
+    }
+
+    /**
      * Ficha completa: datos, SLA (solo soporte), adjuntos, línea de tiempo y acciones permitidas.
      *
      * @return array<string, mixed>

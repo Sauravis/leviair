@@ -49,7 +49,7 @@ export function TicketCreatePage() {
   const catalog = useTicketCatalog();
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-6">
       <PageHeader title={es.tickets.newTitle} subtitle={es.tickets.newSubtitle} />
       {catalog.isError && <Alert tone="error">{es.common.loadError}</Alert>}
       {catalog.isPending && <Spinner label={es.common.loading} />}
@@ -133,11 +133,11 @@ function TicketForm({ catalog }: { catalog: TicketCatalog }) {
               {TICKET_TYPES.map((value) => (
                 <label
                   key={value}
-                  className={`flex cursor-pointer gap-3 rounded-lg border p-3 text-sm ${
+                  className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm ${
                     type === value ? 'border-blue-600 bg-blue-50 ring-1 ring-blue-600' : 'border-slate-300 hover:bg-slate-50'
                   }`}
                 >
-                  <input type="radio" value={value} className="mt-0.5 text-blue-700 focus:ring-blue-600" {...register('type')} />
+                  <input type="radio" value={value} className="mt-0.5 size-4 shrink-0 accent-blue-700" {...register('type')} />
                   <span>
                     <span className="block font-medium text-slate-900">{es.tickets.types[value]}</span>
                     <span className="block text-slate-600">{es.tickets.typeHints[value]}</span>

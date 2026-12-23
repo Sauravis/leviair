@@ -40,7 +40,7 @@ export function UserDetailPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-6">
       <Link to="/usuarios" className="text-sm font-medium text-blue-700 hover:underline">
         ← {es.common.back}
       </Link>

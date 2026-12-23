@@ -175,6 +175,7 @@ export const ticketsKeys = {
   detail: (id: number) => ['tickets', 'detail', id] as const,
   catalog: ['tickets', 'catalog'] as const,
   queues: ['tickets', 'queues'] as const,
+  workload: ['tickets', 'workload'] as const,
   assignees: (groupId: number | null) => ['tickets', 'assignees', groupId] as const,
   requesters: (search: string) => ['tickets', 'requesters', search] as const,
   categories: ['ticket-categories'] as const,
@@ -226,6 +227,27 @@ export function useTicketQueues(enabled: boolean) {
   return useQuery({
     queryKey: ticketsKeys.queues,
     queryFn: ({ signal }) => apiGet<{ data: TicketQueues }>('/tickets/queues', { signal }).then((response) => response.data),
+    enabled,
+    refetchInterval: 60_000,
+  });
+}
+
+export interface WorkloadCounts {
+  open: number;
+  pending: number;
+  breached: number;
+}
+
+export interface TicketWorkload {
+  unassigned: WorkloadCounts;
+  assignees: (WorkloadCounts & { user: Reference })[];
+}
+
+/** Tickets abiertos por responsable (solo supervisión). */
+export function useTicketWorkload(enabled: boolean) {
+  return useQuery({
+    queryKey: ticketsKeys.workload,
+    queryFn: ({ signal }) => apiGet<{ data: TicketWorkload }>('/tickets/workload', { signal }).then((response) => response.data),
     enabled,
     refetchInterval: 60_000,
   });
@@ -305,3 +327,13 @@ export const categoriesApi = {
 
 /** Tamaño máximo de un adjunto (debe coincidir con AttachmentService::MAX_BYTES). */
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+/** Extensiones admitidas (deben coincidir con AttachmentService::ALLOWED). El servidor vuelve a comprobar el contenido. */
+export const ATTACHMENT_EXTENSIONS = ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'txt', 'log', 'csv', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'zip'] as const;
+
+/** Comprobación previa a la subida: evita enviar un archivo que el servidor rechazaría por tamaño o extensión. */
+export function attachmentProblem(file: Pick<File, 'name' | 'size'>): 'size' | 'type' | null {
+  if (file.size > MAX_ATTACHMENT_BYTES) return 'size';
+  const extension = file.name.includes('.') ? (file.name.split('.').pop() ?? '').toLowerCase() : '';
+  return (ATTACHMENT_EXTENSIONS as readonly string[]).includes(extension) ? null : 'type';
+}

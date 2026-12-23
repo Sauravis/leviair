@@ -40,8 +40,9 @@ test('ciclo completo: el usuario abre un ticket, la técnica lo resuelve y el us
   await technician.getByRole('link', { name: title }).click();
   await expect(technician.getByRole('heading', { level: 1, name: title })).toBeVisible();
 
-  await technician.getByRole('button', { name: 'Asignármelo' }).click();
-  await expect(technician.getByText('Cambios guardados.')).toBeVisible();
+  // El primero es el del panel de acciones, justo bajo la cabecera; el otro está junto al responsable.
+  await technician.getByRole('button', { name: 'Asignármelo' }).first().click();
+  await expect(technician.getByText('Te has asignado el ticket.')).toBeVisible();
   await technician.getByRole('button', { name: 'Empezar a trabajar' }).click();
   await expect(technician.getByText('Estado actualizado.')).toBeVisible();
 

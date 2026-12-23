@@ -42,7 +42,7 @@ final readonly class AuthService
      */
     public function login(string $email, #[SensitiveParameter] string $password, ClientContext $client): array
     {
-        $this->throttle->assertNotLocked($email, $client->ip);
+        $this->throttle->assertNotLocked($email, $client->throttleIp());
 
         $account = $this->users->findForLogin($email);
 
@@ -61,7 +61,7 @@ final readonly class AuthService
         $now = $this->clock->now();
 
         $this->transactions->run(function () use ($account, $password, $email, $client, $now): void {
-            $this->throttle->recordSuccess($email, $client->ip);
+            $this->throttle->recordSuccess($email, $client->throttleIp());
             $this->users->touchLogin($account['id'], $now->format('Y-m-d H:i:s'));
 
             if ($this->hasher->needsRehash($account['password_hash'])) {
@@ -98,7 +98,7 @@ final readonly class AuthService
      */
     private function recordFailedLogin(?array $account, bool $verified, string $email, ClientContext $client): void
     {
-        $locked = $this->throttle->recordFailure($email, $client->ip);
+        $locked = $this->throttle->recordFailure($email, $client->throttleIp());
         $userId = $account['id'] ?? null;
         $reason = match (true) {
             $account === null => 'unknown_account',
@@ -137,10 +137,10 @@ final readonly class AuthService
 
         // Con una sesión robada no se puede adivinar la contraseña actual sin límite:
         // los fallos cuentan para el mismo control de intentos que el login.
-        $this->throttle->assertNotLocked($user->email, $client->ip);
+        $this->throttle->assertNotLocked($user->email, $client->throttleIp());
 
         if (!$this->hasher->verify($currentPassword, $account['password_hash'])) {
-            $this->throttle->recordFailure($user->email, $client->ip);
+            $this->throttle->recordFailure($user->email, $client->throttleIp());
 
             throw ApiException::validation(['currentPassword' => 'La contraseña actual no es correcta.']);
         }

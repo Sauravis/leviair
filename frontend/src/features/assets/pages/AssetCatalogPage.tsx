@@ -90,7 +90,7 @@ export function AssetCatalogPage({ kind }: { kind: CatalogKind }) {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="max-w-4xl space-y-6">
       <PageHeader title={texts.title} subtitle={texts.subtitle} />
       {message && <Alert tone={message.tone}>{message.text}</Alert>}
       {items.isError && <Alert tone="error">{es.common.loadError}</Alert>}

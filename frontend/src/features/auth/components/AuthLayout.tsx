@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 
 import { es } from '@/i18n/es';
+import { useDocumentTitle } from '@/lib/useDocumentTitle';
 
 /** Marco de las páginas públicas (login y recuperación de contraseña). */
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle?: string | undefined; children: ReactNode }) {
+  useDocumentTitle(title);
   return (
     <main className="grid min-h-dvh place-items-center px-4 py-10">
       <div className="w-full max-w-sm">

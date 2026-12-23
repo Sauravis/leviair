@@ -67,8 +67,9 @@ test('la respuesta del solicitante reactiva un ticket pendiente', async ({ page,
   const technician = await context.newPage();
   await login(technician, ACCOUNTS.technician);
   await technician.goto(path);
-  await technician.getByRole('button', { name: 'Asignármelo' }).click();
-  await expect(technician.getByText('Cambios guardados.')).toBeVisible();
+  // El primero es el del panel de acciones, justo bajo la cabecera; el otro está junto al responsable.
+  await technician.getByRole('button', { name: 'Asignármelo' }).first().click();
+  await expect(technician.getByText('Te has asignado el ticket.')).toBeVisible();
   await technician.getByRole('textbox', { name: 'Comentario' }).fill('¿Ocurre también con otro monitor?');
   await technician.getByRole('button', { name: 'Enviar' }).click();
   await expect(technician.getByText('Comentario añadido.')).toBeVisible();

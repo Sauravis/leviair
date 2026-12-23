@@ -123,7 +123,7 @@ final readonly class PasswordResetService
             // Cambia la contraseña, revoca las sesiones y anula los demás enlaces pendientes.
             $this->users->updatePassword($userId, $this->hasher->hash($newPassword), $now);
             // Quien controla el correo ha demostrado ser el titular: se levanta el bloqueo por intentos.
-            $this->throttle->recordSuccess($email, $client->ip);
+            $this->throttle->recordSuccess($email, $client->throttleIp());
             $this->audit->record($userId, 'auth.password_reset', 'user', $userId, $client);
         });
     }

@@ -102,7 +102,10 @@ export function AppLayout() {
         )}
 
         <main className="flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
-          <Outlet />
+          {/* Mismo ancho máximo y alineación en todas las páginas: el título no salta al navegar. */}
+          <div className="mx-auto w-full max-w-7xl">
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>
