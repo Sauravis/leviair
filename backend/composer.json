@@ -12,7 +12,7 @@
         "php-di/php-di": "^7.0",
         "robmorgan/phinx": "^0.16",
         "slim/psr7": "^1.7",
-        "slim/slim": "^4.14",
+        "slim/slim": "^4.16.3",
         "symfony/console": "^7.3",
         "symfony/mailer": "^7.3"
     },
