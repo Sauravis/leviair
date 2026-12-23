@@ -1,78 +1,179 @@
-# LEVIAIR
+<p align="center">
+  <img src="docs/presentacion/cabecera.png" alt="LEVIAIR · IT Service Management: incidencias, SLA, inventario y auditoría en una sola plataforma web" width="100%">
+</p>
 
-Plataforma ITSM (IT Service Management) para la gestión de incidencias, solicitudes y activos informáticos de una organización: portal de autoservicio para los empleados, bandejas de trabajo con SLA para el equipo de soporte, inventario de equipos y un registro de auditoría protegido.
+<p align="center">
+  <a href="https://github.com/Sauravis/leviair/actions/workflows/ci.yml"><img src="https://github.com/Sauravis/leviair/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/versi%C3%B3n-0.6.0-1d4ed8" alt="Versión 0.6.0"></a>
+  <a href="#demostración-en-local"><img src="https://img.shields.io/badge/demo-local%20con%20Docker-2496ED?logo=docker&logoColor=white" alt="Demo local con Docker"></a>
+  <img src="https://img.shields.io/badge/proyecto-portfolio-0f172a" alt="Proyecto de portfolio">
+</p>
 
-> **Estado:** proyecto de portfolio, pensado para ejecutarse y enseñarse en local con Docker y datos de demostración. Incluye las fases 0 a 5 del [plan por fases](docs/fases/README.md) (`v0.6.0`) y las mejoras de la demo posteriores ([registro de cambios](CHANGELOG.md)). Los informes y el despliegue en producción (fases 6 y 7) quedan como posibles ampliaciones.
+<p align="center">
+  <b>Plataforma web de gestión de servicios TI</b> para el soporte informático de una organización:<br>
+  portal de autoservicio, tickets con SLA, automatizaciones, inventario de equipos y auditoría protegida.
+</p>
 
-![Bandejas de trabajo del soporte con contadores y estado del SLA](docs/capturas/bandejas-escritorio.png)
+<p align="center">
+  <a href="#demostración-en-local"><b>Demostración en local</b></a> ·
+  <a href="#capturas">Capturas</a> ·
+  <a href="#funcionalidades">Funcionalidades</a> ·
+  <a href="#arquitectura">Arquitectura</a> ·
+  <a href="#documentación">Documentación</a> ·
+  <a href="#proyecto-y-autor">Autor</a>
+</p>
 
-## Qué problema resuelve
+<p align="center">
+  <img src="docs/presentacion/portada.png" alt="Inicio del supervisor en el navegador y bandejas de tickets en un móvil, con datos de demostración" width="100%">
+</p>
 
-En muchas empresas medianas el soporte informático vive en el correo, en hojas de cálculo y en la memoria de cada técnico: las peticiones se pierden, nadie sabe cuánto lleva esperando un usuario, los equipos cambian de manos sin registro y es imposible reconstruir quién hizo qué. LEVIAIR centraliza ese trabajo:
+## Qué es LEVIAIR
 
-- **El empleado** abre incidencias y solicitudes desde un portal, indica el equipo afectado y sigue el estado sin tener que preguntar.
-- **El técnico** trabaja desde bandejas ordenadas por vencimiento, con el SLA visible en cada ticket y la asignación automática dentro de su grupo.
-- **El supervisor** ve la carga de trabajo del equipo, recibe los avisos de SLA incumplido y gestiona el inventario.
-- **La administración** configura usuarios, grupos, categorías y políticas SLA, y consulta una auditoría que la propia aplicación no puede alterar.
+En muchas empresas medianas el soporte informático vive en el correo, en hojas de cálculo y en la memoria de cada técnico: las peticiones se pierden, nadie sabe cuánto lleva esperando un usuario, los equipos cambian de manos sin registro y es imposible reconstruir quién hizo qué.
 
-## Funcionalidades
-
-| Área | Qué incluye |
-|---|---|
-| **Acceso y seguridad** | Inicio de sesión con sesiones PHP y token CSRF, límite de intentos, recuperación de contraseña por correo, caducidad por inactividad, cuatro roles (usuario, técnico, supervisor y administrador) y autorización por permisos, nunca por nombre de rol |
-| **Inicio por perfil** | Cada rol entra a una página distinta: sus tickets abiertos y los que esperan su confirmación (usuario), su trabajo, el SLA y los próximos vencimientos (técnico), la visión general y la carga de trabajo del equipo (supervisor) y, además, el estado del sistema (administración) |
-| **Portal de autoservicio** | El empleado abre incidencias y solicitudes, adjunta archivos, conversa con el soporte y confirma o reabre la solución |
-| **Gestión de tickets** | Flujo de estados con reglas por rol, comentarios públicos y notas internas, historial en una línea de tiempo, categorías con grupo por defecto, visibilidad por ticket (`404` fuera de alcance) y adjuntos validados por contenido |
-| **Prioridad y SLA** | Matriz impacto × urgencia (ITIL), objetivos de primera respuesta y resolución por prioridad, pausa en «pendiente», estados en plazo, en riesgo e incumplido, y página de políticas editable por la administración |
-| **Bandejas de trabajo** | «Asignados a mí», «Sin asignar», «SLA en riesgo» y «SLA incumplido», con contadores, filtros y orden por vencimiento |
-| **Automatizaciones** | Asignación automática al miembro con menos carga, reactivación del ticket cuando responde el solicitante, avisos de SLA con escalado a la supervisión, cierre automático de resueltos a los 7 días y limpieza de datos caducados |
-| **Notificaciones** | Campana con avisos sin leer y página de notificaciones, más un correo por cada aviso enviado por el worker |
-| **Organización** | Usuarios, departamentos y grupos de soporte, con altas, bajas lógicas, revocación de sesiones y auditoría de los cambios |
-| **Inventario de activos** | Alta, edición y retirada de equipos con código y número de serie únicos, búsqueda y filtros, entregas, devoluciones y cambios de responsable, reparaciones, ubicaciones y categorías, y una línea de tiempo de solo lectura |
-| **Activos y tickets** | El empleado indica su equipo al abrir un ticket, el soporte vincula activos desde la ficha y cada activo muestra sus tickets, siempre dentro de lo que cada usuario puede ver |
-| **Auditoría** | Registro protegido en MySQL (la aplicación no puede modificarlo ni borrarlo; solo la retención, con su propia cuenta, elimina lo que supera el plazo), inicios de sesión fallidos y bloqueos, origen de cada acción (usuario, sistema o anónimo) y visor con filtros y detalle |
+**LEVIAIR centraliza ese trabajo en una sola aplicación web**, con una vista pensada para cada perfil:
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/capturas/inicio-supervisor-escritorio.png" alt="Inicio del supervisor con los contadores de tickets y la carga de trabajo por técnico"></td>
-    <td width="50%"><img src="docs/capturas/ficha-sla-escritorio.png" alt="Ficha de un ticket con el SLA incumplido, la actividad y la clasificación"></td>
+    <td width="50%" valign="top">
+      <b>👤 Empleado</b><br>
+      Abre incidencias y solicitudes desde un portal, indica el equipo afectado y sigue el estado sin tener que preguntar.
+    </td>
+    <td width="50%" valign="top">
+      <b>🛠️ Técnico</b><br>
+      Trabaja desde bandejas ordenadas por vencimiento, con el SLA visible en cada ticket y la asignación automática dentro de su grupo.
+    </td>
   </tr>
   <tr>
-    <td>Inicio del supervisor: contadores y carga de trabajo del equipo</td>
-    <td>Ficha del ticket: relojes SLA, línea de tiempo y clasificación</td>
-  </tr>
-  <tr>
-    <td><img src="docs/capturas/alta-ticket-escritorio.png" alt="Alta de un ticket por el soporte con impacto, urgencia y prioridad resultante"></td>
-    <td><img src="docs/capturas/politicas-sla-escritorio.png" alt="Página de políticas SLA con la matriz de prioridad y los objetivos"></td>
-  </tr>
-  <tr>
-    <td>Alta por el soporte: la prioridad se calcula con la matriz</td>
-    <td>Políticas SLA: matriz de prioridad y objetivos editables</td>
-  </tr>
-  <tr>
-    <td><img src="docs/capturas/inventario-escritorio.png" alt="Inventario de activos con estado, responsable, ubicación y garantía"></td>
-    <td><img src="docs/capturas/auditoria-escritorio.png" alt="Visor de auditoría filtrado por el módulo de tickets"></td>
-  </tr>
-  <tr>
-    <td>Inventario: estado, responsable, ubicación y garantía</td>
-    <td>Auditoría: acciones de usuarios y del sistema, con filtros</td>
-  </tr>
-  <tr>
-    <td><img src="docs/capturas/notificaciones-escritorio.png" alt="Página de notificaciones con avisos de asignación y de SLA incumplido"></td>
-    <td><img src="docs/capturas/login.png" alt="Pantalla de inicio de sesión"></td>
-  </tr>
-  <tr>
-    <td>Notificaciones internas (también se envían por correo)</td>
-    <td>Inicio de sesión</td>
+    <td width="50%" valign="top">
+      <b>📊 Supervisor</b><br>
+      Ve la carga de trabajo del equipo, recibe los avisos de SLA incumplido y gestiona el inventario.
+    </td>
+    <td width="50%" valign="top">
+      <b>🔐 Administración</b><br>
+      Configura usuarios, grupos, categorías y políticas SLA, y consulta una auditoría que la propia aplicación no puede alterar.
+    </td>
   </tr>
 </table>
 
-<p>
-  <img src="docs/capturas/bandejas-movil.png" alt="Bandejas del soporte en un móvil" width="240">
-  <img src="docs/capturas/ficha-usuario-movil.png" alt="Ticket resuelto visto por el solicitante en un móvil, con los botones para cerrarlo o reabrirlo" width="240">
-</p>
+> [!TIP]
+> **Pruébalo en tu equipo en unos minutos.** Solo necesitas Docker y Git:
+>
+> ```bash
+> git clone https://github.com/Sauravis/leviair.git && cd leviair
+> cp .env.example .env
+> docker compose up -d --build --wait
+> make demo
+> ```
+>
+> Sin `make` (por ejemplo, en Windows), el paso 3 de la [demostración en local](#demostración-en-local) tiene los comandos para PowerShell y bash. Después, abre http://localhost:8080 y entra con `supervisor@leviair.local` y la contraseña `Leviair.Demo.2026`. Las cuatro cuentas de demostración están más abajo.
+
+## Capturas
+
+Capturas reales de LEVIAIR con los datos de demostración.
+
+### Soporte y supervisión
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/presentacion/galeria-inicio-supervisor-escritorio.png" alt="Inicio del supervisor con los contadores de tickets y la carga de trabajo por técnico"><br>
+      <b>Inicio del supervisor</b><br>
+      <sub>Contadores que enlazan al listado filtrado y carga de trabajo por responsable</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/presentacion/galeria-bandejas-escritorio.png" alt="Bandejas de tickets con contadores, filtros y estado del SLA"><br>
+      <b>Bandejas de trabajo</b><br>
+      <sub>«Asignados a mí», «Sin asignar» y SLA en riesgo o incumplido, ordenadas por vencimiento</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/presentacion/galeria-ficha-sla-escritorio.png" alt="Ficha de un ticket con el SLA incumplido, la actividad y las acciones"><br>
+      <b>Ficha del ticket</b><br>
+      <sub>Relojes SLA, línea de tiempo, notas internas y acciones según el rol</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/presentacion/galeria-alta-ticket-escritorio.png" alt="Alta de un ticket por el soporte con impacto, urgencia y prioridad resultante"><br>
+      <b>Alta por el soporte</b><br>
+      <sub>La prioridad se calcula con la matriz impacto × urgencia</sub>
+    </td>
+  </tr>
+</table>
+
+### Inventario, auditoría y administración
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/presentacion/galeria-inventario-escritorio.png" alt="Inventario de activos con estado, responsable, ubicación y garantía"><br>
+      <b>Inventario de activos</b><br>
+      <sub>Estado, responsable, ubicación y fin de garantía de cada equipo</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/presentacion/galeria-auditoria-escritorio.png" alt="Visor de auditoría filtrado por el módulo de tickets"><br>
+      <b>Auditoría</b><br>
+      <sub>Acciones de usuarios y del sistema, con filtros enlazables</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/presentacion/galeria-politicas-sla-escritorio.png" alt="Políticas SLA con la matriz de prioridad y los objetivos por prioridad"><br>
+      <b>Políticas SLA</b><br>
+      <sub>Matriz de prioridad y objetivos de respuesta y resolución editables</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/presentacion/galeria-notificaciones-escritorio.png" alt="Notificaciones de asignación, tickets sin asignar y SLA incumplido"><br>
+      <b>Notificaciones</b><br>
+      <sub>Avisos internos que el worker también envía por correo</sub>
+    </td>
+  </tr>
+</table>
+
+### En el móvil
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/presentacion/galeria-bandejas-movil.png" alt="Bandejas del técnico en un móvil con los filtros plegados" width="300"><br>
+      <b>Bandejas del técnico</b><br>
+      <sub>Pestañas desplazables y filtros plegables</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/presentacion/galeria-ficha-usuario-movil.png" alt="Ticket resuelto visto por el solicitante, con los botones para cerrarlo o reabrirlo" width="300"><br>
+      <b>Ticket del empleado</b><br>
+      <sub>Confirmar la solución o reabrir el ticket</sub>
+    </td>
+  </tr>
+</table>
 
 La interfaz está en español, es responsive y se ha revisado su accesibilidad básica: etiquetas, nombres accesibles, orden de encabezados, foco visible y ausencia de desbordamiento en móvil.
+
+## Funcionalidades
+
+### 🎫 Tickets y autoservicio
+
+- **Portal de autoservicio:** el empleado abre incidencias y solicitudes, indica su equipo, adjunta archivos, conversa con el soporte y confirma o reabre la solución.
+- **Gestión de tickets:** flujo de estados con reglas por rol, comentarios públicos y notas internas, historial en una línea de tiempo, categorías con grupo por defecto, visibilidad por ticket (`404` fuera de alcance) y adjuntos validados por contenido.
+- **Inicio por perfil:** tickets abiertos y por confirmar (usuario); trabajo, SLA y próximos vencimientos (técnico); visión general y carga del equipo (supervisor); y estado del sistema (administración).
+- **Notificaciones:** campana con avisos sin leer, página de notificaciones y un correo por cada aviso, enviado por el worker.
+
+### ⏱️ SLA y automatizaciones
+
+- **Prioridad y SLA:** matriz impacto × urgencia (ITIL), objetivos de primera respuesta y resolución por prioridad, pausa en «pendiente», estados en plazo, en riesgo e incumplido, y políticas editables por la administración.
+- **Bandejas de trabajo:** «Asignados a mí», «Sin asignar», «SLA en riesgo» y «SLA incumplido», con contadores, filtros y orden por vencimiento.
+- **Automatizaciones:** asignación al miembro del grupo con menos carga, reactivación del ticket cuando responde el solicitante, avisos de SLA con escalado a la supervisión, cierre automático de resueltos a los 7 días y limpieza de datos caducados.
+
+### 💻 Inventario de activos
+
+- **Ciclo de vida de los equipos:** alta, edición y retirada con código y número de serie únicos, búsqueda y filtros, entregas, devoluciones, cambios de responsable, reparaciones, ubicaciones y categorías, con una línea de tiempo de solo lectura.
+- **Activos y tickets:** el empleado indica su equipo al abrir un ticket, el soporte vincula activos desde la ficha y cada activo muestra sus tickets, siempre dentro de lo que cada usuario puede ver. Cada persona consulta los suyos en «Mis equipos».
+
+### 🛡️ Seguridad, organización y auditoría
+
+- **Acceso:** sesiones PHP con token CSRF, límite de intentos, recuperación de contraseña por correo, caducidad por inactividad y cuatro roles con autorización por permisos, nunca por nombre de rol.
+- **Organización:** usuarios, departamentos y grupos de soporte, con altas, bajas lógicas, revocación de sesiones y auditoría de los cambios.
+- **Auditoría protegida:** registro en MySQL que la aplicación no puede modificar ni borrar (solo la retención, con su propia cuenta, elimina lo que supera el plazo), inicios de sesión fallidos y bloqueos, origen de cada acción (usuario, sistema o anónimo) y visor con filtros y detalle.
 
 ## Demostración en local
 
@@ -170,15 +271,9 @@ Si algo falla al arrancar (un `502` mientras se instalan las dependencias, un pu
 
 ## Arquitectura
 
-```mermaid
-flowchart LR
-  B[Navegador<br/>SPA React] -->|"/" y "/api" en el mismo origen| N[Nginx]
-  N -->|"/"| V[Vite · desarrollo]
-  N -->|"/api/v1"| P[PHP-FPM<br/>API Slim 4]
-  P --> M[(MySQL 8.4)]
-  W[Worker<br/>app:worker] --> M
-  W -->|SMTP| E[Mailpit · desarrollo]
-```
+<p align="center">
+  <img src="docs/presentacion/arquitectura.png" alt="Arquitectura: el navegador habla con Nginx en el mismo origen; Nginx sirve la SPA y pasa /api/v1 a la API Slim 4 por capas; la API y el worker usan MySQL 8.4 con una cuenta por responsabilidad; el worker envía el correo a Mailpit" width="100%">
+</p>
 
 - **Backend por capas** (Controller → Service → Repository → Domain) sobre Slim 4, con inyección de dependencias (PHP-DI) y SQL explícito con PDO, sin ORM.
 - **Mismo origen:** Nginx sirve la SPA y la API. La sesión viaja en una cookie `HttpOnly` y las peticiones que modifican datos llevan un token CSRF.
@@ -193,6 +288,20 @@ flowchart LR
 - **Decisiones documentadas** en [ADR](docs/adr/README.md): capas, sesiones frente a JWT, pruebas y CI, Docker, seguridad, modelo de tickets, cola y SLA, inventario de activos y auditoría protegida.
 
 ## Tecnologías
+
+<p align="center">
+  <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19">
+  <img src="https://img.shields.io/badge/TypeScript-estricto-3178C6?logo=typescript&logoColor=white" alt="TypeScript estricto">
+  <img src="https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white" alt="Vite">
+  <img src="https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?logo=tailwindcss&logoColor=white" alt="Tailwind CSS 4">
+  <img src="https://img.shields.io/badge/PHP-8.4-777BB4?logo=php&logoColor=white" alt="PHP 8.4">
+  <img src="https://img.shields.io/badge/Slim-4-719E40" alt="Slim 4">
+  <img src="https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white" alt="MySQL 8.4">
+  <img src="https://img.shields.io/badge/Docker%20Compose-2496ED?logo=docker&logoColor=white" alt="Docker Compose">
+  <img src="https://img.shields.io/badge/Nginx-009639?logo=nginx&logoColor=white" alt="Nginx">
+  <img src="https://img.shields.io/badge/Playwright-2EAD33?logo=playwright&logoColor=white" alt="Playwright">
+  <img src="https://img.shields.io/badge/GitHub%20Actions-2088FF?logo=githubactions&logoColor=white" alt="GitHub Actions">
+</p>
 
 | Capa | Tecnología |
 |---|---|
@@ -241,6 +350,16 @@ leviair/
 ├── backend/     API REST (Slim 4): config/, src/ (Auth, Users, Tickets, Sla, Queue, Worker, Notifications, Assets, Audit, Console), tests/, database/
 ├── frontend/    SPA (React): src/app, src/features, src/components, src/api y e2e/ (Playwright)
 ├── docker/      Configuración de Nginx, PHP, MySQL (con el aprovisionamiento de cuentas) y Node
-├── docs/        ADR, OpenAPI, fases, guía de desarrollo y capturas
+├── docs/        ADR, OpenAPI, fases, guía de desarrollo, capturas e imágenes del README (presentacion/)
 └── .github/     CI y Dependabot
 ```
+
+## Proyecto y autor
+
+- **Tipo:** proyecto de portfolio. No está desplegado en ningún servidor público: se ejecuta en local con Docker y datos de demostración.
+- **Versión:** `v0.6.0`, más las mejoras posteriores recogidas en el [registro de cambios](CHANGELOG.md).
+- **Método:** desarrollo por fases (0 a 5), cada una con PR revisada, CI en verde, ADR y documentación ([plan por fases](docs/fases/README.md)).
+- **Posibles ampliaciones:** informes y búsqueda (fase 6) y despliegue en producción (fase 7), no incluidas.
+
+**José Diego Ramos Manzanares**<br>
+[LinkedIn](https://www.linkedin.com/in/josediegoramos) · [GitHub](https://github.com/Sauravis)
