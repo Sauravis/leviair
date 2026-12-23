@@ -2,6 +2,26 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). El proyecto sigue [SemVer](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Añadido
+- **Inicio según el perfil:** tickets abiertos y por confirmar (usuario); asignados, pendientes, SLA y próximos vencimientos (soporte); visión general y carga de trabajo por responsable (supervisión); y estado del sistema (administración). Cada contador enlaza al listado filtrado.
+- `GET /tickets/workload` (permiso `tickets.view_all`): tickets abiertos por responsable, con los pendientes y los incumplidos.
+- **Datos de demostración con seis semanas de actividad:** `app:demo-reset` usa los casos de uso reales con un reloj simulado. Incluye 13 cuentas, 39 tickets y 25 activos con historial, SLA, notificaciones y auditoría coherentes.
+- README preparado para la demostración en local: qué problema resuelve, pasos con y sin `make` (PowerShell y bash), qué enseñar con cada rol y cómo detener, reiniciar y restablecer el entorno. Capturas actualizadas con los datos de demostración nuevos.
+
+### Cambiado
+- Ficha de ticket: en móvil las acciones van bajo la cabecera, y «Asignármelo» aparece también en el panel de acciones.
+- Filtros plegables en móvil (tickets, inventario y auditoría), título de pestaña por página, ancho y alineación comunes y paginación compacta en móvil.
+- Adjuntos: el selector limita las extensiones admitidas y comprueba tipo y tamaño en el navegador. El servidor sigue validando el contenido.
+
+### Corregido
+- El inicio de sesión en `http://localhost:8080` se rechazaba como si viniera de otro origen.
+- Las acciones de la consola y del worker se auditaban con la IP `127.0.0.1`: ahora van sin IP.
+
+### Seguridad
+- `slim/slim` 4.16.3 (GHSA-h797-3cr3-pc3x) y `jsdom` 30.1.3, que trae `parse5` 8.1.1 (GHSA-wp8c-jm64-5g84).
+
 ## [0.6.0] - 2026-12-21 · Fase 5 (Auditoría y trazabilidad)
 
 ### Añadido
