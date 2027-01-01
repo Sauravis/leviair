@@ -4,7 +4,7 @@
 # Imagen base: PHP 8.4 FPM con las extensiones que usa LEVIAIR
 # (pcntl: parada limpia del worker con SIGTERM).
 # ---------------------------------------------------------------
-FROM php:8.4-fpm-alpine AS base
+FROM php:8.6-fpm-alpine AS base
 
 RUN apk add --no-cache icu-libs \
     && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev linux-headers \
